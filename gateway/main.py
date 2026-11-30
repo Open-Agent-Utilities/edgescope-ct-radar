@@ -51,6 +51,9 @@ CRT_URL = "https://crt.sh/?q=%.{d}&output=json"
 app = FastAPI(title="EdgeScope CT Radar API", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET","POST"], allow_headers=["*"])
 
+
+
+
 def _conn():
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(DB_PATH, timeout=30); c.row_factory = sqlite3.Row
@@ -60,6 +63,8 @@ _LOCK = threading.Lock()
 
 conn = _conn  # alias
 
+
+conn = _conn  # compat alias (self-serve IP guard)
 
 def migrate():
     with conn() as c:
