@@ -398,6 +398,50 @@ async def admin_stats(creds: HTTPBasicCredentials | None = Depends(HTTPBasic(aut
                    "paid": c.execute("SELECT COUNT(*) c FROM invoices WHERE source='stripe'").fetchone()["c"],
                    "active_keys": c.execute("SELECT COUNT(*) c FROM api_keys WHERE active=1").fetchone()["c"]})
 
+
+
+@app.get("/bundle", response_class=HTMLResponse, include_in_schema=False)
+def bundle_page():
+    return (STATIC / "bundle.html").read_text()
+
+
+@app.post("/checkout/bundle", include_in_schema=True)
+async def checkout_bundle():
+    """Bundle = all four products at discounted rate. Stripe one-session sub with line items per product."""
+    import httpx as _hx
+    sk = os.environ.get("STRIPE_SECRET_KEY", "")
+    line_items = [
+        ("MIG Professional", "500k financial data calls/mo", 7900),
+        ("DropRadar Desk", "5k domain intel calls/mo", 9900),
+        ("BreachWatch Shield", "2.5k exposure audit calls/mo", 7900),
+        ("EdgeScope SOC", "250 domains CT radar", 9900),
+    ]
+    subtotal = sum(p[2] for p in line_items)  # 35600 = 356 eur
+    bundle_price = 13500  # €135
+    # We charge bundle_price as single line item; product_data describes bundle.
+    form = {
+        "mode": "subscription",
+        "success_url": "https://market-insight-global.com/thanks?session_id={CHECKOUT_SESSION_ID}",
+        "cancel_url": "https://market-insight-global.com/bundle",
+        "client_reference_id": "infrastructure_bundle",
+        "line_items[0][quantity]": "1",
+        "line_items[0][price_data][currency]": "eur",
+        "line_items[0][price_data][unit_amount]": str(bundle_price),
+        "line_items[0][price_data][recurring][interval]": "month",
+        "line_items[0][price_data][product_data][name]": "Open Agents Infrastructure Bundle",
+        "line_items[0][price_data][product_data][description]": "MIG Pro + DropRadar Desk + BreachWatch Shield + EdgeScope SOC — all four APIs",
+    }
+    async with _hx.AsyncClient(timeout=30) as cli:
+        r = await cli.post("https://api.stripe.com/v1/checkout/sessions", data=form,
+                           headers={"Authorization": f"Bearer {sk}"})
+    if r.status_code >= 400:
+        raise HTTPException(502, detail={"error": "stripe_error", "body": r.text[:200]})
+    ss = r.json()
+    return {"ok": True, "data": {"checkout_url": ss["url"], "session_id": ss["id"],
+                                  "bundle_price_eur": bundle_price/100,
+                                  "individual_total_eur": subtotal/100,
+                                  "savings_eur": (subtotal-bundle_price)/100}}
+
 # --------------------------- landing --------------------------------------
 STATIC = BASE_DIR / "static"
 
