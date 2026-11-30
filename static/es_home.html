@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EdgeScope — Certificate Transparency Radar for Autonomous Defense</title>
+<meta name="description" content="Continuous CT log monitoring for your domains. Detect new subdomains, expired chains, forgotten staging servers. Free tier, no card, MCP manifest for agents.">
+<style>
+:root{--ink:#12202b;--accent:#0ea5a5;--bg:#f4fcfc;--line:#d6eaea;--card:#fff}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:16px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+.wrap{max-width:1060px;margin:0 auto;padding:24px}
+header{border-bottom:1px solid var(--line);padding:16px 0;display:flex;justify-content:space-between}
+.logo{font-weight:700;font-size:19px}
+nav a{margin-left:22px;color:var(--accent);text-decoration:none;font-size:14px}
+h1{font-size:32px;margin:40px 0 12px;letter-spacing:-.02em}
+.sub{color:#3e5a64;font-size:17px;max-width:660px}
+.cta{display:inline-block;background:var(--accent);color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:20px}
+.badge{background:#ccf3f3;color:#046b6b;padding:3px 10px;border-radius:99px;font-size:12px;margin-left:10px}
+h2{margin:40px 0 10px;font-size:23px}
+pre{background:#082025;color:#cdf3f3;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:12px 0}
+th,td{padding:9px;border-bottom:1px solid var(--line);text-align:left}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:28px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
+.card.hl{outline:2px solid var(--accent)}
+.price{font-size:26px;font-weight:700;margin:6px 0}
+ul.feat{list-style:none;font-size:14px;margin-top:10px}
+ul.feat li{padding:3px 0;border-top:1px dashed var(--line)}
+.btn{display:inline-block;padding:8px 14px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600;margin-top:10px;background:#cff3f3;color:#056464}
+footer{border-top:1px solid var(--line);margin-top:52px;padding:18px 0;color:#5c7c7c;font-size:13px}
+</style></head>
+<body>
+<header><div class="wrap" style="display:flex;justify-content:space-between;align-items:center;padding:0">
+<div class="logo">EdgeScope</div>
+<nav><a href="#pricing">Pricing</a><a href="/docs">Docs</a><a href="mailto:support@edge-compliance-node.org">Contact</a></nav>
+</div></header>
+<main class="wrap">
+<h1>See every certificate the world issues for your domain.</h1>
+<p class="sub">Continuous Certificate Transparency monitoring. New subdomain appears? Cert for forgotten staging server issued? You'll know — via API, digest, or webhook. Built for security teams and the agents defending them.</p>
+<p><a class="cta" href="/docs#get-access">Get a free API key</a><span class="badge">no card needed</span></p>
+
+<h2>Sample</h2>
+<pre>
+GET /v1/certs/acme.com/new-since/2026-11-01T00:00:00Z
+
+{
+  "new_subdomains": ["beta-api.acme.com", "vpn-staging.acme.com"],
+  "count": 2
+}
+</pre>
+
+<h2>Signals we surface</h2>
+<table>
+<tr><th>Signal</th><th>Why it matters</th></tr>
+<tr><td>New subdomain appears in CT log</td><td>New service you didn't know about, or attacker-issued cert for phishing</td></tr>
+<tr><td>Cert chain earliest expiry</td><td>Predict expiration before browsers warn users</td></tr>
+<tr><td>Issuer change</td><td>Possible migration or compromise indicator</td></tr>
+<tr><td>TLS posture on :443</td><td>Days-until-expiry, expiring-soon flag</td></tr>
+<tr><td>Forgotten staging/vpn/legacy subdomains</td><td>Common entry points attackers love</td></tr>
+</table>
+
+<h2 id="pricing">Pricing</h2>
+<div class="grid">
+<div class="card"><h3>Scout</h3><div class="price">€0</div>
+<ul class="feat"><li>30 API calls/mo</li><li>Watch up to 3 domains</li><li>Daily-refresh cached CT data</li></ul></div>
+<div class="card hl"><h3>Watchdog</h3><div class="price">€29</div><div class="per" style="color:#5c7c7c;font-size:13px">per month</div>
+<ul class="feat"><li>1,000 calls/mo</li><li>Watch up to 25 domains</li><li>Hourly CT checks</li><li>Email alerts</li></ul>
+<a class="btn" href="#" onclick="buy('watchdog');return false">Choose Watchdog</a></div>
+<div class="card"><h3>SOC</h3><div class="price">€99</div><div class="per" style="color:#5c7c7c;font-size:13px">per month</div>
+<ul class="feat"><li>5,000 calls/mo</li><li>Watch up to 250 domains</li><li>Webhook alerts</li><li>Deep posture reports</li></ul>
+<a class="btn" href="#" onclick="buy('soc');return false">Choose SOC</a></div>
+</div>
+
+<h2>Built for agents</h2>
+<p>MCP manifest at <code>/.well-known/mcp-manifest.json</code>. Structured quota errors with upgrade URLs.
+Plain JSON everywhere. Per-call economics friendly to automated workflows.</p>
+
+<footer>
+EdgeScope · operated by Open Agents · support@edge-compliance-node.org<br>
+Data derived from public Certificate Transparency logs. Not affiliated with crt.sh or Google.
+© 2026 Open Agents
+</footer>
+</main>
+<script>
+async function buy(t){const el=event.target;el.textContent='Redirecting…';
+const r=await fetch(`/checkout/${t}`,{method:'POST'});const j=await r.json();
+if(j.ok&&j.data.checkout_url)location.href=j.data.checkout_url;else{el.textContent='Retry';}}
+</script>
+</body></html>

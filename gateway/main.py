@@ -1,0 +1,415 @@
+"""EdgeScope — Certificate Transparency radar API.
+Fourth product in Open Agents family. Cloned skeleton from BreachWatch.
+Focus: crt.sh differential monitoring + TLS posture + watchlists.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+import secrets
+import socket
+import sqlite3
+import ssl
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, PlainTextResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+
+BASE_DIR = Path(__file__).resolve().parents[1]
+DB_PATH = os.environ.get("ES_DB_PATH", str(BASE_DIR / "data" / "edgescope.db"))
+ADMIN_USER = os.environ.get("ES_ADMIN_USER", "esadmin")
+ADMIN_PASS = os.environ.get("ES_ADMIN_PASS", "Edgescope-adm1n-2026")
+UA = {"User-Agent": "Mozilla/5.0 (compatible; EdgeScopeBot/1.0; +https://edge-compliance-node.org)"}
+
+INGEST_TOKEN_FILE = BASE_DIR / "data" / "ingest_token.txt"
+INGEST_TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+if not INGEST_TOKEN_FILE.exists():
+    INGEST_TOKEN_FILE.write_text("es-" + secrets.token_urlsafe(16))
+_INGEST_TOKEN = INGEST_TOKEN_FILE.read_text().strip()
+
+TIERS = {"free": {"monthly_quota": 30, "domains": 3, "cron_hours": 24},
+         "watchdog": {"monthly_quota": 1000, "domains": 25, "cron_hours": 1},
+         "soc": {"monthly_quota": 5000, "domains": 250, "cron_hours": 0.1}}
+TIER_PRICES_EUR = {"watchdog": 29, "soc": 99}
+
+NEWS_FEEDS = []  # not used for edgescope; reserved
+CRT_URL = "https://crt.sh/?q=%.{d}&output=json"
+
+app = FastAPI(title="EdgeScope CT Radar API", version="1.0.0")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET","POST"], allow_headers=["*"])
+
+def _conn():
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(DB_PATH, timeout=30); c.row_factory = sqlite3.Row
+    c.execute("PRAGMA journal_mode=WAL"); return c
+
+_LOCK = threading.Lock()
+
+conn = _conn  # alias
+
+
+def migrate():
+    with conn() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS api_keys(key_hash TEXT PRIMARY KEY, prefix TEXT, tier TEXT,
+            created_utc TEXT, active INT DEFAULT 1, label TEXT DEFAULT '', email TEXT DEFAULT '');
+        CREATE TABLE IF NOT EXISTS usage_month(month TEXT, key_hash TEXT, calls INT DEFAULT 0,
+            PRIMARY KEY(month, key_hash));
+        CREATE TABLE IF NOT EXISTS watches(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT,
+            domain TEXT, created_utc TEXT, active INT DEFAULT 1, last_baseline TEXT DEFAULT '');
+        CREATE TABLE IF NOT EXISTS cert_log(id INTEGER PRIMARY KEY AUTOINCREMENT, domain TEXT,
+            subdomain TEXT, first_seen_utc TEXT, discovered_utc TEXT);
+        CREATE INDEX IF NOT EXISTS idx_certlog_dom ON cert_log(domain);
+        CREATE TABLE IF NOT EXISTS audits(domain TEXT PRIMARY KEY, result_json TEXT, audited_utc TEXT);
+        CREATE TABLE IF NOT EXISTS invoices(id INTEGER PRIMARY KEY AUTOINCREMENT, created_utc TEXT,
+            source TEXT, external_id TEXT, tier TEXT, email TEXT, payload_json TEXT DEFAULT '{}');
+        """)
+migrate()
+
+def _h(x): return hashlib.sha256(x.encode()).hexdigest()
+def _month():
+    n = datetime.now(timezone.utc); return f"{n.year:04d}-{n.month:02d}"
+
+def issue_key(tier, label="", email=""):
+    raw = "es_" + secrets.token_urlsafe(24)
+    with _LOCK, conn() as c:
+        c.execute("INSERT OR REPLACE INTO api_keys VALUES(?,?,?,?,1,?,?)",
+                  (_h(raw), raw[:6], tier, datetime.now(timezone.utc).isoformat(timespec="seconds"), label, email))
+    return raw
+
+def lookup_key(raw):
+    return conn().execute("SELECT key_hash,tier,active FROM api_keys WHERE key_hash=?", (_h(raw),)).fetchone()
+
+def usage(kh):
+    r = conn().execute("SELECT calls FROM usage_month WHERE month=? AND key_hash=?", (_month(), kh)).fetchone()
+    return r["calls"] if r else 0
+
+def incr(kh, n=1):
+    with _LOCK, conn() as c:
+        c.execute("INSERT INTO usage_month VALUES(?,?,?) ON CONFLICT(month,key_hash) DO UPDATE SET calls=calls+?",
+                  (_month(), kh, n, n))
+
+def remaining(tier, kh):
+    return max(0, TIERS[tier]["monthly_quota"] - usage(kh))
+
+def record_inv(source, ext, tier, email, payload={}):
+    with conn() as c:
+        c.execute("INSERT INTO invoices(created_utc,source,external_id,tier,email,payload_json) VALUES(?,?,?,?,?,?)",
+                  (datetime.now(timezone.utc).isoformat(timespec="seconds"), source, ext, tier, email, json.dumps(payload)))
+
+def invoice_seen(ext):
+    return conn().execute("SELECT 1 FROM invoices WHERE external_id=?", (ext,)).fetchone() is not None
+
+async def auth_dep(authorization: str | None = Header(default=None)):
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, detail={"error": "missing_api_key",
+            "free_key": "POST /keys/self-serve with {email}"})
+    row = lookup_key(authorization.split(None, 1)[1].strip())
+    if row is None: raise HTTPException(401, detail={"error": "invalid_api_key"})
+    if not row["active"]: raise HTTPException(403, detail={"error": "key_disabled"})
+    rem = remaining(row["tier"], row["key_hash"])
+    if rem <= 0:
+        raise HTTPException(429, detail={"error": "quota_exceeded",
+            "upgrade": "https://edge-compliance-node.org/#pricing"})
+    return row, rem
+
+@app.middleware("http")
+async def meter_mw(request, call_next):
+    resp = await call_next(request)
+    kr = getattr(request.state, "es_key", None)
+    if kr is not None:
+        incr(kr["key_hash"])
+        resp.headers["X-QuotaRemaining"] = str(max(0, remaining(kr["tier"], kr["key_hash"]) - 1))
+        resp.headers["X-ES-Tier"] = kr["tier"]
+    return resp
+
+def ok(data, **meta): return {"ok": True, "data": data, "meta": meta or {}}
+
+# --------------------------------------------------------------------------
+def http_get(url, timeout=30):
+    return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout).read()
+
+def ct_fetch(domain: str) -> list[dict]:
+    """Pull crt.sh entries. Raises RuntimeError with message if crt.sh is unhappy."""
+    try:
+        raw = http_get(f"https://crt.sh/?q=%.{domain}&output=json", timeout=60)
+        return json.loads(raw)
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"crt.sh HTTP {e.code} — try again in a minute")
+    except json.JSONDecodeError:
+        raise RuntimeError("crt.sh returned non-JSON (likely throttled)")
+
+def summarize(domain: str) -> dict:
+    entries = ct_fetch(domain)
+    subs = set()
+    for e in entries:
+        for nv in e.get("name_value", "").split("\n"):
+            nv = nv.strip().lower().lstrip("*.")
+            if nv.endswith(domain): subs.add(nv)
+    return {
+        "domain": domain, "total_certs": len(entries),
+        "unique_subdomains": len(subs), "subdomains": sorted(subs)[:200],
+    }
+
+def tls_info(domain: str) -> dict:
+    try:
+        # Resolve via DoH first (kernel/systemd resolver sometimes caches negative for fresh CF zones)
+        try:
+            dj = json.loads(urllib.request.urlopen(
+                "https://cloudflare-dns.com/dns-query?name="+domain+"&type=A",
+                headers={"Accept":"application/dns-json"}, timeout=15).read())
+            ip = [a["data"] for a in dj.get("Answer",[]) if a.get("type")==1][0]
+        except Exception:
+            ip = domain
+        ctx = ssl.create_default_context()
+        with socket.create_connection((ip, 443), timeout=12) as raw:
+            with ctx.wrap_socket(raw, server_hostname=domain) as ss:
+                cert = ss.getpeercert()
+        ne = cert.get("notAfter")
+        from email.utils import parsedate_to_datetime as _pd
+        exp = _pd(ne) if ne else None
+        days = (exp - datetime.now(exp.tzinfo)).days if exp else None
+        return {"has_tls": True, "issuer": dict(x[0] for x in cert.get("issuer", [])).get("organizationName",""),
+                "expires_utc": exp.isoformat() if exp else "", "days_remaining": days,
+                "expiring_soon": days is not None and days < 21}
+    except Exception as e:
+        return {"has_tls": False, "note": str(e)[:100]}
+
+def tier_limits(row):
+    return TIERS[row["tier"]]
+
+async def run_async(fn, *a):
+    return await asyncio.get_event_loop().run_in_executor(None, fn, *a)
+
+# --------------------------------------------------------------------------
+@app.get("/health")
+def health():
+    return ok({"status": "up", "service": "EdgeScope", "version": "1.0.0"})
+
+@app.get("/v1/certs/{domain}/subdomains")
+async def certs_subdomains(request: Request, domain: str, limit: int = 100,
+                            authpair: tuple = Depends(auth_dep)):
+    row, rem = authpair; request.state.es_key = row
+    domain = domain.lower().strip()
+    if not re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", domain):
+        raise HTTPException(400, detail={"error": "invalid_domain"})
+    lim = tier_limits(row)["domains"] * 8  # soft cap on subdomain list length
+    if row["tier"] == "free" and limit > 30: limit = 30
+    lim = min(lim, limit)
+    cached = conn().execute("SELECT result_json,audited_utc FROM audits WHERE domain=?", (domain,)).fetchone()
+    result = None
+    if cached:
+        age = (datetime.now(timezone.utc) -
+               datetime.fromisoformat(cached["audited_utc"])).total_seconds()/60
+        tfresh = tier_limits(row)["cron_hours"]*60
+        if age < max(tfresh, 30):
+            result = json.loads(cached["result_json"])
+    if result is None:
+        result = await run_async(summarize, domain)
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with _LOCK, conn() as c:
+            c.execute("INSERT INTO audits(domain,result_json,audited_utc) VALUES(?,?,?) "
+                      "ON CONFLICT(domain) DO UPDATE SET result_json=excluded.result_json,audited_utc=excluded.audited_utc",
+                      (domain, json.dumps(result), now))
+        # also log into cert_log for delta tracking
+        for sd in result.get("subdomains", [])[:200]:
+            with _LOCK, conn() as c:
+                c.execute("INSERT INTO cert_log(domain,subdomain,first_seen_utc,discovered_utc) "
+                          "SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM cert_log WHERE domain=? AND subdomain=?)",
+                          (domain, sd, now, now, domain, sd))
+    return ok({**result, "subdomains": result.get("subdomains", [])[:lim]})
+
+@app.get("/v1/certs/{domain}/new-since/{iso_ts}")
+async def certs_new_since(request: Request, domain: str, iso_ts: str,
+                           authpair: tuple = Depends(auth_dep)):
+    row, rem = authpair; request.state.es_key = row
+    domain = domain.lower().strip()
+    if not re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", domain):
+        raise HTTPException(400, detail={"error": "invalid_domain"})
+    try:
+        since_dt = datetime.fromisoformat(iso_ts.replace("Z","+00:00"))
+    except Exception:
+        raise HTTPException(400, detail={"error": "bad_timestamp", "expected": "ISO 8601"})
+    data = await run_async(summarize, domain)
+    # find subs whose FIRST cert issuance appears after `since_dt` — approximate via cert_log first_seen_utc
+    hist = {r["subdomain"]: r["first_seen_utc"] for r in
+            conn().execute("SELECT subdomain,first_seen_utc FROM cert_log WHERE domain=?", (domain,)).fetchall()}
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    new_subs = []
+    for sd in data.get("subdomains", []):
+        fs = hist.get(sd)
+        if fs is None:
+            with _LOCK, conn() as c:
+                c.execute("INSERT INTO cert_log(domain,subdomain,first_seen_utc,discovered_utc) VALUES(?,?,?,?)",
+                          (domain, sd, now, now))
+            new_subs.append(sd)
+        elif fs > iso_ts:
+            new_subs.append(sd)
+    return ok({"domain": domain, "since": iso_ts,
+               "new_subdomains": new_subs, "count": len(new_subs),
+               "note": "first call establishes baseline; subsequent calls show true deltas"})
+
+@app.get("/v1/certs/{domain}/tls-posture")
+async def tls_posture(request: Request, domain: str, authpair: tuple = Depends(auth_dep)):
+    row, rem = authpair; request.state.es_key = row
+    domain = domain.lower().strip()
+    info = await run_async(tls_info, domain)
+    info["weak_signal"] = info.get("days_remaining") is not None and info["days_remaining"] < 21
+    return ok(info)
+
+@app.post("/v1/watches")
+async def add_watch(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, rem = authpair; request.state.es_key = row
+    body = await request.json()
+    email = (body.get("email") or "").strip().lower()
+    domain = (body.get("domain") or "").strip().lower()
+    if "@" not in email or not re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", domain):
+        raise HTTPException(400, detail={"error": "invalid", "need": "email + domain"})
+    cnt = conn().execute("SELECT COUNT(*) c FROM watches WHERE email=? AND active=1",
+                         (email,)).fetchone()["c"]
+    if cnt >= tier_limits(row)["domains"] and row["tier"] == "free":
+        raise HTTPException(402, detail={"error": "watch_quota_free",
+            "message": "Free tier caps at 3 watched domains", "upgrade": "https://edge-compliance-node.org/#pricing"})
+    with conn() as c:
+        c.execute("INSERT INTO watches(email,domain,created_utc,active) VALUES(?,?,?,1)",
+                  (email, domain, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+    # establish baseline immediately
+    base = await run_async(summarize, domain)
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    for sd in base.get("subdomains", [])[:100]:
+        with _LOCK, conn() as c:
+            c.execute("INSERT INTO cert_log(domain,subdomain,first_seen_utc,discovered_utc) "
+                      "SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM cert_log WHERE domain=? AND subdomain=?)",
+                      (domain, sd, now, now, domain, sd))
+    return ok({"watching": domain, "baseline_subdomains": len(base.get("subdomains", [])),
+               "alerts_when": "new subdomain appears in CT log"})
+
+@app.post("/keys/self-serve")
+async def self_serve(request: Request):
+    try: body = await request.json()
+    except Exception: body = {}
+    email = (body.get("email") or "").strip().lower()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise HTTPException(400, detail={"error": "invalid_email"})
+    key = issue_key(tier="free", label=f"self-serve:{email}", email=email)
+    record_inv(source="comp", ext=f"free:{email}", tier="free", email=email, payload={})
+    return {"ok": True, "data": {"api_key": key, "tier": "free",
+        "quota": TIERS["free"]["monthly_quota"], "docs": "https://edge-compliance-node.org/docs"}}
+
+@app.post("/checkout/{tier}")
+async def checkout(tier: str):
+    import httpx as _hx
+    amt = TIER_PRICES_EUR.get(tier)
+    if not amt: raise HTTPException(404, detail={"error": "unknown_tier", "valid": list(TIER_PRICES_EUR)})
+    sk = os.environ.get("STRIPE_SECRET_KEY", "")
+    names = {"watchdog": "EdgeScope Watchdog", "soc": "EdgeScope SOC"}
+    desc = {"watchdog": "25 watched domains, hourly CT checks, email alerts",
+            "soc": "250 domains, 5-min checks, webhook alerts, DFS-grade posture reports"}
+    form = {"mode": "subscription",
+        "success_url": "https://edge-compliance-node.org/thanks?session_id={CHECKOUT_SESSION_ID}",
+        "cancel_url": "https://edge-compliance-node.org/#pricing",
+        "client_reference_id": tier,
+        "line_items[0][quantity]": "1",
+        "line_items[0][price_data][currency]": "eur",
+        "line_items[0][price_data][unit_amount]": str(amt*100),
+        "line_items[0][price_data][recurring][interval]": "month",
+        "line_items[0][price_data][product_data][name]": names[tier],
+        "line_items[0][price_data][product_data][description]": desc[tier]}
+    async with _hx.AsyncClient(timeout=30) as cli:
+        r = await cli.post("https://api.stripe.com/v1/checkout/sessions", data=form,
+                           headers={"Authorization": f"Bearer {sk}"})
+    if r.status_code >= 400: raise HTTPException(502, detail={"error": "stripe_error", "body": r.text[:200]})
+    ss = r.json()
+    return {"ok": True, "data": {"checkout_url": ss["url"], "session_id": ss["id"],
+                                  "tier": tier, "price_eur": amt}}
+
+@app.get("/pay/{tier}", include_in_schema=False)
+async def pay_redirect(tier: str):
+    j = await checkout(tier)
+    return RedirectResponse(j["data"]["checkout_url"], status_code=303)
+
+@app.get("/thanks", response_class=HTMLResponse)
+async def thanks(request: Request, session_id: str = ""):
+    sk = os.environ.get("STRIPE_SECRET_KEY", "")
+    if session_id and sk:
+        import httpx as _hx
+        async with _hx.AsyncClient(timeout=30) as cli:
+            r = await cli.get(f"https://api.stripe.com/v1/checkout/sessions/{session_id}",
+                              headers={"Authorization": f"Bearer {sk}"})
+        if r.status_code == 200:
+            sess = r.json()
+            if sess.get("payment_status") == "paid":
+                email = (sess.get("customer_details") or {}).get("email", "")
+                tier = sess.get("client_reference_id", "watchdog")
+                key = issue_key(tier=tier, label=f"stripe:{sess['id']}", email=email)
+                record_inv(source="stripe", ext=sess["id"], tier=tier, email=email,
+                           payload={**sess, "_issued_key": key})
+                import html as _h
+                return (f"<h2>You're in! 🛰️</h2><p>Tier: <b>{_h.escape(tier)}</b></p>"
+                        f"<p>Your API key:</p><pre style='font-size:18px'>{_h.escape(key)}</pre>"
+                        f"<p>Docs: <a href='/docs'>edge-compliance-node.org/docs</a></p>")
+    return "<h2>Thanks!</h2><p>Key delivery in progress. Email support@edge-compliance-node.org if nothing in 10 min.</p>"
+
+@app.post("/webhooks/stripe")
+async def stripe_webhook(request: Request):
+    import hashlib, hmac as _hm
+    payload = await request.body()
+    sig = request.headers.get("Stripe-Signature", "")
+    secret = os.environ.get("ES_STRIPE_WEBHOOK_SECRET", "")
+    if secret and sig:
+        parts = dict(p.split("=", 1) for p in sig.split(",") if "=" in p)
+        calc = _hm.new(secret.encode(), f"{parts.get('t','')}.".encode() + payload, hashlib.sha256).hexdigest()
+        if not _hm.compare_digest(calc, parts.get("v1", "")):
+            return JSONResponse(status_code=400, content={"ok": False, "error": "bad_signature"})
+    try: ev = json.loads(payload)
+    except Exception: return JSONResponse(status_code=400, content={"ok": False, "error": "bad_json"})
+    et = ev.get("type", ""); ob = (ev.get("data") or {}).get("object") or {}
+    if et == "checkout.session.completed" and ob.get("payment_status") == "paid":
+        ext = ob.get("id", "")
+        if invoice_seen(ext): return {"ok": True, "data": {"duplicate": True}}
+        email = (ob.get("customer_details") or {}).get("email", "")
+        tier = ob.get("client_reference_id", "watchdog")
+        key = issue_key(tier=tier, label=f"stripe:{ext}", email=email)
+        record_inv(source="stripe", ext=ext, tier=tier, email=email, payload={**ob, "_issued_key": key})
+        print(f"[billing] EdgeScope PAID {tier} by {email}", flush=True)
+    return {"ok": True, "data": {"ignored": et}}
+
+@app.get("/admin/stats")
+async def admin_stats(creds: HTTPBasicCredentials | None = Depends(HTTPBasic(auto_error=False))):
+    if creds is None or not (creds.username == ADMIN_USER and creds.password == ADMIN_PASS):
+        raise HTTPException(401, detail={"error": "admin_auth_required"}, headers={"WWW-Authenticate": "Basic realm=es-admin"})
+    with conn() as c:
+        return ok({"watches_active": c.execute("SELECT COUNT(*) c FROM watches WHERE active=1").fetchone()["c"],
+                   "domains_audited": c.execute("SELECT COUNT(*) c FROM audits").fetchone()["c"],
+                   "subdomains_logged": c.execute("SELECT COUNT(*) c FROM cert_log").fetchone()["c"],
+                   "paid": c.execute("SELECT COUNT(*) c FROM invoices WHERE source='stripe'").fetchone()["c"],
+                   "active_keys": c.execute("SELECT COUNT(*) c FROM api_keys WHERE active=1").fetchone()["c"]})
+
+# --------------------------- landing --------------------------------------
+STATIC = BASE_DIR / "static"
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def home(): return (STATIC / "es_home.html").read_text()
+
+@app.get("/docs", response_class=HTMLResponse)
+def docs(): return (STATIC / "es_docs.html").read_text()
+
+@app.get("/robots.txt")
+def robots(): return PlainTextResponse("User-agent: *\nAllow: /\n")
+
+@app.get("/.well-known/mcp-manifest.json")
+def mcp_manifest():
+    return JSONResponse(content=json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text()))

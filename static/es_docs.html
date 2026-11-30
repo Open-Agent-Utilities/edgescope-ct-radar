@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EdgeScope API Reference</title>
+<style>
+body{font:15px/1.65 -apple-system,BlinkMacSystemFont,sans-serif;color:#12202b;background:#f4fcfc;max-width:860px;margin:0 auto;padding:24px}
+header{border-bottom:1px solid #d6eaea;padding:14px 0;display:flex;justify-content:space-between}
+a{color:#0ea5a5;text-decoration:none}
+h1{margin:30px 0 8px;font-size:26px}h2{margin:26px 0 8px;font-size:20px}
+code{background:#dcf0f0;padding:2px 5px;border-radius:4px}
+pre{background:#082025;color:#cdf3f3;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
+.note{background:#fef9c3;border-left:3px solid #eab308;padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0;font-size:14px}
+input{padding:10px;border:1px solid #cbd5e1;border-radius:6px;width:55%}
+button{padding:10px 16px;background:#0ea5a5;color:#fff;border:0;border-radius:6px;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:10px 0}
+th,td{padding:8px;border-bottom:1px solid #d6eaea;text-align:left}
+footer{border-top:1px solid #d6eaea;margin-top:48px;padding:18px 0;color:#5c7c7c;font-size:13px}
+.method{display:inline-block;font-weight:700;font-size:12px;background:#ccf3f3;color:#046b6b;padding:2px 8px;border-radius:4px;margin-right:6px}
+</style></head>
+<body>
+<header><b>EdgeScope API Reference</b><a href="/">← home</a></header>
+<h1>Get a free key</h1>
+<p>Scout tier: 30 calls/mo, 3 watched domains. No card.</p>
+<input id="ks-email" type="email" placeholder="you@example.com">
+<button onclick="getKey()">Get my key</button>
+<pre id="ks-result" style="display:none"></pre>
+<script>
+async function getKey(){const b=document.getElementById('ks-email').nextElementSibling;b.disabled=true;b.textContent='Issuing…';
+const email=document.getElementById('ks-email').value;
+const r=await fetch('/keys/self-serve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email})});
+const j=await r.json();const out=document.getElementById('ks-result');out.style.display='block';
+out.textContent=j.ok?('Your key:\n'+j.data.api_key+'\n\nQuota: '+j.data.quota+' calls/mo'):('Err: '+(j.detail?.message||j.detail?.error));
+b.disabled=false;b.textContent='Get my key';}
+</script>
+
+<h2>Endpoints</h2>
+<p><span class="method">GET</span> <b>/v1/certs/{domain}/subdomains</b> — Unique subdomains observed in CT logs. Cached per tier freshness.</p>
+<p><span class="method">GET</span> <b>/v1/certs/{domain}/new-since/{ISO8601}</b> — Delta of subdomains first seen after a given timestamp. Establishes baseline on first call.</p>
+<p><span class="method">GET</span> <b>/v1/certs/{domain}/tls-posture</b> — Current TLS cert issuer, expiry, weakness signals.</p>
+<p><span class="method">POST</span> <b>/v1/watches</b> — Body <code>{"email":"…","domain":"…"}</code>. Adds to watchlist, establishes baseline.</p>
+
+<h2>Auth</h2>
+<pre>Authorization: Bearer es_YOUR_KEY</pre>
+<p>Headers: <code>X-QuotaRemaining</code>, <code>X-ES-Tier</code>.</p>
+
+<h2>Example</h2>
+<pre>
+curl -H "Authorization: Bearer es_KEY" \
+  "https://edge-compliance-node.org/v1/certs/acme.com/new-since/2026-11-01T00:00:00Z"
+</pre>
+
+<h2>Tier limits</h2>
+<table><tr><th>Tier</th><th>Calls/mo</th><th>Watched domains</th><th>Refresh</th></tr>
+<tr><td>Scout</td><td>30</td><td>3</td><td>24h</td></tr>
+<tr><td>Watchdog</td><td>1,000</td><td>25</td><td>1h</td></tr>
+<tr><td>SOC</td><td>5,000</td><td>250</td><td>5 min</td></tr></table>
+
+<footer>EdgeScope · Open Agents · support@edge-compliance-node.org</footer>
+</body></html>
