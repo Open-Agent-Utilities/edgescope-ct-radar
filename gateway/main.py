@@ -457,3 +457,58 @@ def robots(): return PlainTextResponse("User-agent: *\nAllow: /\n")
 @app.get("/.well-known/mcp-manifest.json")
 def mcp_manifest():
     return JSONResponse(content=json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text()))
+
+# ---- MCP streamable-HTTP transport (/mcp and /v1/mcp) ----
+import sys as _sys, ast
+_sys.path.insert(0, "/home/hermes/apps/_shared")
+from mcp_transport import build_mcp_router, _proxy
+import urllib.request as _uq
+
+def _mcp_selfkey():
+    req = _uq.Request("http://127.0.0.1:8804/keys/self-serve",
+        data=b'{"email":"mcp-proxy@internal"}', headers={"Content-Type":"application/json"}, method="POST")
+    return json.loads(_uq.urlopen(req, timeout=60).read())["data"]["api_key"]
+
+_MCP_PROXY_KEY = {"k": 'es_XIKk2tcb23HTLpb3bcHnv4ehR0Ua6Gte'}
+_MCP_PORT = 8804
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.1.0', 'Certificate-Transparency radar: subdomains, TLS posture, deltas.')
+
+_MCP_TOOL_TABLE = [
+    {"name": 'esc_subdomains', "description": 'Subdomain inventory from CT logs', "method": 'GET', "path": '/v1/certs/{domain}/subdomains',
+     "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
+    {"name": 'esc_tls', "description": 'Live TLS posture of a hostname', "method": 'GET', "path": '/v1/certs/{domain}/tls-posture',
+     "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
+]
+
+def _mcp_handler(tool, args):
+    props = (tool.get("schema") or {}).get("properties", {})
+    filled = {k: v for k, v in args.items()}
+    for k, spec_ in props.items():
+        if k not in filled and isinstance(spec_, dict) and "default" in spec_:
+            filled[k] = spec_["default"]
+    class _D(dict):
+        def __missing__(self,k): return ""
+    A=_D(filled)
+    path = tool["path"].format_map(A)
+    token = _MCP_PROXY_KEY["k"]
+    payload = None
+    if tool["method"] == "POST" and tool["body"]:
+        payload = _smartparse({k: (v.format_map(_D(filled)) if isinstance(v, str) else v)
+                               for k, v in tool["body"].items()})
+    out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=token, payload=payload)
+    return out.get("data", out) if isinstance(out, dict) else out
+
+_build_tools = [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"],
+                 "handler": (lambda a, t=t: _mcp_handler(t, a))} for t in _MCP_TOOL_TABLE]
+app.include_router(build_mcp_router(_MCP_NAME, _MCP_VER, _MCP_DESC, _MCP_PORT, _build_tools))
+
+def _smartparse(d):
+    out={}
+    for k,v in d.items():
+        if isinstance(v,str):
+            try: out[k]=ast.literal_eval(v)
+            except Exception: out[k]=v
+        else: out[k]=v
+    return out
+
+
