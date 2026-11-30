@@ -52,6 +52,13 @@ app = FastAPI(title="EdgeScope CT Radar API", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET","POST"], allow_headers=["*"])
 
 
+# ---- branding ----
+import sys as _sb
+_sb.path.insert(0, "/home/hermes/apps/_shared")
+from branding import mount_brand_routes
+mount_brand_routes(app, 'edgescope')
+
+
 
 
 def _conn():
@@ -408,7 +415,7 @@ async def stripe_webhook(request: Request):
         print(f"[billing] EdgeScope PAID {tier} by {email}", flush=True)
     return {"ok": True, "data": {"ignored": et}}
 
-@app.get("/admin/stats")
+@app.get("/admin/stats", include_in_schema=False)
 async def admin_stats(creds: HTTPBasicCredentials | None = Depends(HTTPBasic(auto_error=False))):
     if creds is None or not (creds.username == ADMIN_USER and creds.password == ADMIN_PASS):
         raise HTTPException(401, detail={"error": "admin_auth_required"}, headers={"WWW-Authenticate": "Basic realm=es-admin"})
@@ -530,6 +537,3 @@ def _smartparse(d):
             try: out[k]=ast.literal_eval(v)
             except Exception: out[k]=v
         else: out[k]=v
-    return out
-
-
