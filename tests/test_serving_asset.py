@@ -28,9 +28,12 @@ class ServingAssetTests(TestCase):
     def test_request_has_only_bounded_artifact_and_one_bundle_object(self):
         fields = {"artifact_base64": "YWJj", "bundle_json": "{}"}
         self.assertEqual(asset.request_values(fields), (b"abc", "{}"))
+        signed = '{"description":"release — baseline"}'
+        self.assertEqual(asset.request_values({**fields, "bundle_json": signed}), (b"abc", signed))
         for changes in ({"domain": "example.org"}, {"artifact_base64": "????"},
                         {"artifact_base64": "AAAA" * 5500}, {"bundle_json": "[]"},
-                        {"bundle_json": '{"value":"💣"}'}, {"bundle_json": " " * 33000}):
+                        {"bundle_json": '{"value":"' + "é" * 16384 + '"}'},
+                        {"bundle_json": '{"value":"\ud800"}'}, {"bundle_json": " " * 33000}):
             with self.subTest(changes=list(changes)), self.assertRaises(ValueError):
                 asset.request_values({**fields, **changes})
 

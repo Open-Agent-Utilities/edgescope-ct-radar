@@ -55,8 +55,14 @@ def request_values(body):
         raise ValueError("Supply the asset as standard base64.") from None
     if not 1 <= len(artifact) <= MAX_ASSET_BYTES:
         raise ValueError("The asset must contain 1 to 16384 decoded bytes.")
-    if not isinstance(bundle, str) or not 2 <= len(bundle) <= MAX_BUNDLE_BYTES or not bundle.isascii():
-        raise ValueError("Supply one ASCII provenance bundle of at most 32768 bytes.")
+    if not isinstance(bundle, str) or not 2 <= len(bundle) <= MAX_BUNDLE_BYTES:
+        raise ValueError("Supply one UTF-8 provenance bundle of at most 32768 bytes.")
+    try:
+        size = len(bundle.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise ValueError("The provenance bundle must be valid UTF-8.") from None
+    if size > MAX_BUNDLE_BYTES:
+        raise ValueError("The UTF-8 provenance bundle exceeds 32768 bytes.")
     try:
         parsed = json.loads(bundle)
     except (ValueError, RecursionError):
@@ -76,7 +82,7 @@ def verify_attestation(directory, artifact, bundle):
             expected = Path(workdir) / "expected.js"
             attestation = Path(workdir) / "bundle.json"
             expected.write_bytes(artifact)
-            attestation.write_text(bundle, encoding="ascii")
+            attestation.write_text(bundle, encoding="utf-8")
             result = subprocess.run(
                 [str(verifier), "attestation", "verify", str(expected),
                  "--bundle", str(attestation), "--custom-trusted-root", str(trust_root),

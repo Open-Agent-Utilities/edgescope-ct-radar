@@ -686,7 +686,7 @@ async def serving_asset_check(request: Request, authpair: tuple = Depends(auth_d
         raise HTTPException(400, detail=str(error)) from None
     key_hash = row["key_hash"]
     _site_budget.spend(key_hash)
-    claim = (hashlib.sha256(artifact).digest(), hashlib.sha256(bundle.encode("ascii")).digest())
+    claim = (hashlib.sha256(artifact).digest(), hashlib.sha256(bundle.encode("utf-8")).digest())
     result = await _site_observations.get(
         (serving_asset.observe, key_hash, claim),
         lambda: asyncio.to_thread(serving_asset.observe, _asset_pilot, key_hash, artifact, bundle),
