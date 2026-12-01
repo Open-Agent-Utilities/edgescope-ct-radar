@@ -234,7 +234,7 @@ def summarize_inventory(domain: str, *, public=False) -> dict:
         except CTProviderError as fallback:
             raise CTProviderError(str(primary), fallback_reason=str(fallback)) from None
         return {**_summarize_entries(domain, entries, "Cert Spotter"),
-                "coverage": "unexpired_certificate_page"}
+                "coverage": "unexpired_certificate_page", "provider_sample_limited": bool(entries)}
 
 
 def summarize_public_inventory(domain: str) -> dict:

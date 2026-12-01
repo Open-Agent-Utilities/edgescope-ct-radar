@@ -37,7 +37,9 @@ Operated by Open Agents · contact: 6neonedge9@gmail.com
 
 The inventory API, MCP tool and free finder use crt.sh first. When crt.sh
 fails, a configured Cert Spotter account can supply one page of unexpired
-certificates. That result reports its source and coverage. Certificate
+certificates. That result reports its source and coverage. When
+`provider_sample_limited` is true, the result covers one non-empty page
+in discovery order and the provider may have more issuances. Certificate
 validity starts can be present without a CT log-entry timestamp. The
 new-since endpoint continues to use crt.sh log-entry dates.
 

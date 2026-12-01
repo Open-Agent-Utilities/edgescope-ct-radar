@@ -84,6 +84,9 @@
     if (data.truncated) output.append(node("p", `The result is capped at ${data.limit} names. Export includes the displayed sample.`, "note"));
     if (data.coverage === "unexpired_certificate_page") {
       output.append(node("p", "Cert Spotter returned one page of unexpired certificates. The certificate validity start is available when published. CT log-entry times are unknown in this source.", "note"));
+      if (data.provider_sample_limited) {
+        output.append(node("p", "This is the first page in discovery order. More issuances may be available.", "note"));
+      }
     }
     if (data.subdomain_observations.length) {
       const area = node("div", "", "table-wrap");
