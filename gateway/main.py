@@ -275,13 +275,13 @@ def health():
 async def certs_subdomains(request: Request, domain: str, limit: int = 100,
                             authpair: tuple = Depends(auth_dep)):
     row, _ = authpair
-    request.state.es_key = row
     try:
         domain = domain_name(domain)
     except ValueError:
         raise HTTPException(400, detail={"error": "invalid_domain"}) from None
     cap = min(tier_limits(row)["domains"] * 8, 30 if row["tier"] == "free" else 200)
     result = await observe_inventory(domain, summarize, record_local_discovery, _ct_observations)
+    request.state.es_key = row
     return ok(limit_inventory(result, max(0, min(cap, limit))))
 
 @app.get("/v1/certs/{domain}/new-since/{iso_ts}")
@@ -555,10 +555,11 @@ from _shared_mirror.edge_tools import EDGE_PAGE, fetch_crt_sh, limit_inventory, 
 from _shared_mirror.public_utility import Observations, domain_name, mount_public_utilities
 
 _ct_observations = Observations(capacity=64, parallel=3)
+_public_ct_observations = Observations(capacity=64, parallel=2)
 
 
 async def _public_subdomains(domain, body):
-    result = await observe_inventory(domain, summarize, record_local_discovery, _ct_observations)
+    result = await observe_inventory(domain, summarize, record_local_discovery, _public_ct_observations)
     return limit_inventory(result, 30)
 
 

@@ -12,6 +12,10 @@ from .public_utility import utc_now
 CT_BYTES = 6 * 1024 * 1024
 
 
+class CTProviderError(RuntimeError):
+    """Stable public reason for an incomplete provider result."""
+
+
 def fetch_crt_sh(domain):
     query = urllib.parse.urlencode({"q": "%." + domain, "output": "json"})
     request = urllib.request.Request("https://crt.sh/?" + query,
@@ -20,12 +24,16 @@ def fetch_crt_sh(domain):
         with urllib.request.urlopen(request, timeout=16) as response:
             payload = response.read(CT_BYTES + 1)
         if len(payload) > CT_BYTES:
-            raise RuntimeError("CT response exceeded the size limit.")
+            raise CTProviderError("response_too_large")
         entries = json.loads(payload)
+    except urllib.error.HTTPError as error:
+        raise CTProviderError(f"http_{error.code}") from None
+    except TimeoutError:
+        raise CTProviderError("timeout") from None
     except (OSError, ValueError, HTTPClientError):
-        raise RuntimeError("The CT provider did not return usable data.") from None
+        raise CTProviderError("unavailable") from None
     if not isinstance(entries, list):
-        raise RuntimeError("The CT provider returned an unsupported response.")
+        raise CTProviderError("invalid_response")
     return [entry for entry in entries if isinstance(entry, dict)]
 
 
@@ -33,8 +41,9 @@ async def observe_inventory(domain, summarize, record, observations):
     async def lookup():
         try:
             result = await asyncio.to_thread(summarize, domain)
-        except RuntimeError:
-            return {"domain": domain, "status": "unknown", "total_certs": None, "unique_subdomains": None,
+        except RuntimeError as error:
+            reason = str(error) if isinstance(error, CTProviderError) else "unavailable"
+            return {"domain": domain, "status": "unknown", "provider_error": reason, "total_certs": None, "unique_subdomains": None,
                     "subdomains": [], "subdomain_observations": [], "timestamp_source": "crt.sh",
                     "observed_at": utc_now()}
         entries = await asyncio.to_thread(record, domain, result["subdomain_observations"])
