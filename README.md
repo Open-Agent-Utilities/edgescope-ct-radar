@@ -51,3 +51,14 @@ restarted with the credential. The shared hourly budget is 10 full-domain
 requests per process, with at most 4 from the anonymous page. A fallback
 query uses one provider request. Account setup and limits are documented
 in the [Cert Spotter Search API](https://sslmate.com/help/reference/ct_search_api_v1).
+
+
+When there is no Cert Spotter credential, crt.live provides a public
+name-index fallback when crt.sh fails or returns no matching names. Its `earliest_ct_entry_date` has day precision.
+`earliest_ct_entry_utc`, `earliest_cert_not_before_utc` and
+`total_certs` are null because the source does not publish timestamps,
+certificate validity or certificate counts. `unique_subdomains` counts
+matching names on the returned page. `provider_sample_limited` signals
+more names may be available. The upstream index may still be backfilling
+older observations. The new-since endpoint continues to use crt.sh.
+See the [crt.live API reference](https://crt.live/about).

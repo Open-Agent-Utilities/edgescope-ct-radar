@@ -223,18 +223,41 @@ def summarize(domain: str) -> dict:
     return _summarize_entries(domain, ct_fetch(domain), "crt.sh results")
 
 
+def _summarize_crt_live(domain):
+    days, limited = fetch_crt_live(domain)
+    result = _summarize_entries(domain, [{"name_value": name} for name in days], "crt.live")
+    result["subdomain_observations"] = [
+        {**entry, "earliest_ct_entry_date": days[entry["subdomain"]]}
+        for entry in result["subdomain_observations"]
+    ]
+    return {**result, "total_certs": None, "coverage": "ct_name_index_page",
+            "provider_sample_limited": limited}
+
+
 def summarize_inventory(domain: str, *, public=False) -> dict:
     try:
-        return summarize(domain)
-    except CTProviderError as primary:
-        if not _certspotter.enabled:
-            raise
+        primary = summarize(domain)
+    except CTProviderError as error:
+        if _certspotter.enabled:
+            try:
+                entries = _certspotter.fetch(domain, public=public)
+            except CTProviderError as fallback:
+                raise CTProviderError(str(error), fallback_reason=str(fallback)) from None
+            return {**_summarize_entries(domain, entries, "Cert Spotter"),
+                    "coverage": "unexpired_certificate_page", "provider_sample_limited": bool(entries)}
         try:
-            entries = _certspotter.fetch(domain, public=public)
+            return _summarize_crt_live(domain)
         except CTProviderError as fallback:
-            raise CTProviderError(str(primary), fallback_reason=str(fallback)) from None
-        return {**_summarize_entries(domain, entries, "Cert Spotter"),
-                "coverage": "unexpired_certificate_page", "provider_sample_limited": bool(entries)}
+            raise CTProviderError(str(error), fallback_reason=str(fallback), fallback_source="crt.live") from None
+
+    if not primary["subdomains"] and not _certspotter.enabled:
+        try:
+            secondary = _summarize_crt_live(domain)
+            if secondary["subdomains"]:
+                return secondary
+        except CTProviderError:
+            pass
+    return primary
 
 
 def summarize_public_inventory(domain: str) -> dict:
@@ -573,7 +596,7 @@ def _registry_auth():
 import sys as _sse
 _sse.path.insert(0, "/home/hermes/apps/_shared")
 from _shared_mirror.ct_spotter import CertSpotterSource, read_key
-from _shared_mirror.edge_tools import CTProviderError, EDGE_PAGE, fetch_crt_sh, limit_inventory, observe_inventory
+from _shared_mirror.edge_tools import CTProviderError, EDGE_PAGE, fetch_crt_live, fetch_crt_sh, limit_inventory, observe_inventory
 from _shared_mirror.public_utility import Observations, domain_name, mount_public_utilities
 
 _certspotter = CertSpotterSource(read_key())

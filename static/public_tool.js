@@ -88,6 +88,12 @@
         output.append(node("p", "This is the first page in discovery order. More issuances may be available.", "note"));
       }
     }
+    if (data.coverage === "ct_name_index_page") {
+      output.append(node("p", "crt.live reports log-entry days. Older sightings may still be missing from its index, and certificate validity dates are unavailable.", "note"));
+      if (data.provider_sample_limited) {
+        output.append(node("p", "This is the first provider page. More names may be available.", "note"));
+      }
+    }
     if (data.subdomain_observations.length) {
       const area = node("div", "", "table-wrap");
       area.tabIndex = 0;
@@ -107,7 +113,7 @@
       const body = node("tbody");
       for (const entry of data.subdomain_observations) {
         const row = node("tr");
-        row.append(node("td", entry.subdomain), node("td", date(entry.earliest_ct_entry_utc, true)),
+        row.append(node("td", entry.subdomain), node("td", entry.earliest_ct_entry_date ? date(entry.earliest_ct_entry_date) : date(entry.earliest_ct_entry_utc, true)),
           node("td", date(entry.earliest_cert_not_before_utc, true)),
           node("td", date(entry.first_discovered_by_edgescope_utc, true)));
         body.append(row);
