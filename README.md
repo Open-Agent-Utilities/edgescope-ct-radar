@@ -70,6 +70,40 @@ Unreachable HTTPS is unknown. The service uses Cloudflare DoH through
 actually publishes. Header values are compared exactly after trimming boundary
 whitespace. Duplicate header fields do not match a single expected value.
 
+## Verify the attested serving asset
+
+The owned pilot checks one JavaScript asset at
+`https://edge-compliance-node.org/assets/oaf01-release.js`. Call
+`esc_serving_asset` or `POST /v1/releases/serving-asset` with your EdgeScope
+Bearer key. Supply the original CI asset as `artifact_base64` and the
+Sigstore bundle as a JSON string named `bundle_json`. Download the
+`oaf01-proof` artifact from the
+[EdgeScope pilot workflow](.github/workflows/oaf01-attest.yml). Use
+`oaf01-baseline.js` with `baseline-bundle.json`, or use the corresponding
+candidate pair.
+
+```bash
+jq -n --arg asset "$(openssl base64 -A -in oaf01-baseline.js)" \
+  --rawfile bundle baseline-bundle.json \
+  '{artifact_base64: $asset, bundle_json: $bundle}' > claim.json
+curl -fsS -X POST https://edge-compliance-node.org/v1/releases/serving-asset \
+  -H "Authorization: Bearer ${EDGESCOPE_API_KEY}" \
+  -H 'Content-Type: application/json' --data-binary @claim.json
+```
+
+For CI, require `data.status == "pass"`. The receipt gives the expected and
+observed SHA-256, pinned GitHub workflow identity, timestamp, and cache status
+when reported. A confirmed mismatch returns `fail`. A bundle that cannot
+be verified, a transformed or incomplete asset, and an unavailable observation
+return `unknown`. Each result covers one asset observed at one public edge.
+
+The operator installs the checksum-verified GitHub CLI as `deploy/oaf01/gh`
+and its TUF-verified output from `gh attestation trusted-root` as
+`deploy/oaf01/trusted_root.jsonl`. Verify with a real attestation when
+refreshing these trust roots. The published fixture is `deploy/oaf01/served.js`.
+Swap it atomically, keep the known baseline for rollback, and allow for the
+45-second cache TTL before confirming a new deployment.
+
 ## Check WordPress presence
 
 Call MCP tool `esc_wordpress_presence` or send the same JSON with your bearer

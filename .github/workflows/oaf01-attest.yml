@@ -1,0 +1,48 @@
+name: Attest EdgeScope pilot assets
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/oaf01-attest.yml"
+      - "examples/oaf01/*.js"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  attest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build both complete pilot assets
+        run: |
+          mkdir -p build
+          cp examples/oaf01/baseline.js build/oaf01-baseline.js
+          cp examples/oaf01/candidate.js build/oaf01-candidate.js
+          sha256sum build/*.js
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        id: baseline
+        with:
+          subject-path: build/oaf01-baseline.js
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        id: candidate
+        with:
+          subject-path: build/oaf01-candidate.js
+      - name: Save each bundle under a predictable name
+        env:
+          BASELINE_BUNDLE: ${{ steps.baseline.outputs.bundle-path }}
+          CANDIDATE_BUNDLE: ${{ steps.candidate.outputs.bundle-path }}
+        run: |
+          jq -c -s 'if length == 1 and (.[0] | type) == "object" then .[0] else error("expected one bundle") end' "$BASELINE_BUNDLE" > build/baseline-bundle.json
+          jq -c -s 'if length == 1 and (.[0] | type) == "object" then .[0] else error("expected one bundle") end' "$CANDIDATE_BUNDLE" > build/candidate-bundle.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oaf01-proof
+          retention-days: 7
+          path: build/

@@ -225,7 +225,8 @@ _LOCAL_CONNECTIVITY_ERRORS = {
 }
 
 
-def https_observation(domain, address, *, read_response=_release_response, diagnose=False):
+def https_observation(domain, address, *, read_response=_release_response, diagnose=False,
+                      asset_path=None):
     # SNI and certificate verification use the authorized name. The socket
     # only receives the resolved literal, and the request has no redirects,
     # credentials or caller-supplied path and headers.
@@ -248,8 +249,12 @@ def https_observation(domain, address, *, read_response=_release_response, diagn
                     tls = {"status": "verified", "protocol": stream.version(), "expires_utc": valid_until.isoformat(),
                            "leaf_sha256": hashlib.sha256(stream.getpeercert(binary_form=True)).hexdigest()}
                     phase = "http"
-                    request = (f"GET / HTTP/1.1\r\nHost: {domain}\r\n"
-                               "Accept: text/html,*/*;q=0.1\r\nCache-Control: no-cache\r\n"
+                    # The asset pilot has a fixed target, and observes the asset
+                    # normally served by the cache instead of forcing validation.
+                    request_headers = ("Accept-Encoding: identity\r\n" if asset_path
+                                       else "Accept: text/html,*/*;q=0.1\r\nCache-Control: no-cache\r\n")
+                    request = (f"GET {asset_path or '/'} HTTP/1.1\r\nHost: {domain}\r\n"
+                               f"{request_headers}"
                                "User-Agent: EdgeScope-ReleaseProof/1.0\r\nConnection: close\r\n\r\n")
                     stream.sendall(request.encode("ascii"))
                     with HTTPResponse(stream, method="GET") as response:

@@ -555,13 +555,13 @@ def docs(): return (STATIC / "es_docs.html").read_text()
 import sys as _sys
 _sys.path.insert(0, "/home/hermes/apps/_shared")
 from mcp_transport import build_mcp_router, _proxy, format_tool_path
-from _shared_mirror import domain_lookalike, release_proof, wordpress_presence
+from _shared_mirror import domain_lookalike, release_proof, serving_asset, wordpress_presence
 
 domain_lookalike.prepare()
 
 
 _MCP_PORT = 8804
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.8.0', 'Certificate Transparency inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring, reachability with network evidence, domain lookalikes, and homepage script inventory and comparison.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.9.0', 'Certificate Transparency inventory, TLS posture, HTTPS release and serving-asset proof, WordPress presence, header monitoring, reachability with network evidence, domain lookalikes, and homepage script inventory and comparison.')
 
 from _shared_mirror import script_compare, script_inventory
 
@@ -572,6 +572,8 @@ _MCP_TOOL_TABLE = [
      "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
     {"name": "esc_release_proof", "description": release_proof.DESCRIPTION, "method": "POST",
      "path": "/v1/releases/proof", "schema": release_proof.SCHEMA, "body": True},
+    {"name": "esc_serving_asset", "description": serving_asset.DESCRIPTION, "method": "POST",
+     "path": "/v1/releases/serving-asset", "schema": serving_asset.SCHEMA, "body": True},
     {"name": "esc_wordpress_presence", "description": wordpress_presence.DESCRIPTION, "method": "POST",
      "path": "/v1/sites/wordpress-presence", "schema": wordpress_presence.SCHEMA, "body": True},
     {"name": "esc_header_monitor", "description": header_monitor.DESCRIPTION, "method": "POST",
@@ -629,6 +631,21 @@ _public_ct_observations = Observations(capacity=64, parallel=2)
 
 _site_observations = Observations(parallel=3)
 _site_budget = PublicBudget()
+_asset_pilot = BASE_DIR / "deploy" / "oaf01"
+
+
+@app.get(serving_asset.ASSET_PATH, include_in_schema=False)
+def oaf01_demo_asset():
+    try:
+        with (_asset_pilot / "served.js").open("rb") as source:
+            asset = source.read(serving_asset.MAX_ASSET_BYTES + 1)
+    except FileNotFoundError:
+        raise HTTPException(404, detail="No pilot asset is deployed.") from None
+    if not 1 <= len(asset) <= serving_asset.MAX_ASSET_BYTES:
+        raise HTTPException(503, detail="The pilot asset is unavailable.")
+    return Response(asset, media_type="application/javascript",
+                    headers={"Cache-Control": "public, max-age=45, no-transform",
+                             "X-Content-Type-Options": "nosniff"})
 
 
 async def _observe_site(domain, key_hash, observer):
@@ -652,6 +669,31 @@ async def release_proof_check(request: Request, authpair: tuple = Depends(auth_d
     snapshot = await _observe_site(domain, row["key_hash"], release_proof.observe)
     request.state.es_key = row
     return ok(release_proof.receipt(domain, ref, status, days, headers, snapshot))
+
+
+@app.post("/v1/releases/serving-asset", description=serving_asset.DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": serving_asset.SCHEMA}}}})
+async def serving_asset_check(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    try:
+        artifact, bundle = serving_asset.request_values(
+            await json_object(request, max_bytes=serving_asset.MAX_BODY_BYTES),
+        )
+    except RecursionError:
+        raise HTTPException(400, detail="Invalid provenance request.") from None
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    key_hash = row["key_hash"]
+    _site_budget.spend(key_hash)
+    claim = (hashlib.sha256(artifact).digest(), hashlib.sha256(bundle.encode("ascii")).digest())
+    result = await _site_observations.get(
+        (serving_asset.observe, key_hash, claim),
+        lambda: asyncio.to_thread(serving_asset.observe, _asset_pilot, key_hash, artifact, bundle),
+        cache_if=lambda _: False,
+    )
+    request.state.es_key = row
+    return ok(result)
 
 
 @app.post("/v1/sites/wordpress-presence", description=wordpress_presence.DESCRIPTION,
