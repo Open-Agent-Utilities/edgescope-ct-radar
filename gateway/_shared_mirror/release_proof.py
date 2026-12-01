@@ -85,7 +85,7 @@ def _challenge(key_hash, domain, today):
 
 
 def dns_answers(name, kind):
-    record_type = {"A": 1, "TXT": 16}[kind]
+    record_type = {"A": 1, "TXT": 16, "AAAA": 28}[kind]
     query = urlencode({"name": name, "type": kind})
     # DNS consent is read over verified HTTPS. The resolver is fixed and its
     # address is pinned, so neither the environment nor a redirect can reroute it.
@@ -155,13 +155,34 @@ def _public_ipv4(value):
     return str(address) if address.is_global and not (address.is_multicast or address.is_reserved) else None
 
 
-def public_address(domain):
-    answers = dns_answers(domain, "A")
-    if answers is None:
-        return None, "address_dns_unavailable"
+def _public_ipv6(value):
+    try:
+        address = ipaddress.IPv6Address(value)
+    except ValueError:
+        return None
+    if (address.scope_id is None and address.is_global
+            and address in ipaddress.IPv6Network("2000::/3")
+            and address.sixtofour is None and address.teredo is None):
+        return str(address)
+    return None
+
+
+def public_address(domain, *, allow_ipv6=False):
+    ipv4 = dns_answers(domain, "A")
     # A recursive ANSWER can include the A target of the requested alias.
-    address = next((address for _, value in answers if (address := _public_ipv4(value))), None)
-    return (address, None) if address else (None, "no_public_ipv4")
+    address = next((address for _, value in ipv4 or [] if (address := _public_ipv4(value))), None)
+    if address:
+        return address, None
+    if allow_ipv6:
+        ipv6 = dns_answers(domain, "AAAA")
+        address = next((address for _, value in ipv6 or [] if (address := _public_ipv6(value))), None)
+        if address:
+            return address, None
+        if ipv6 is None:
+            return None, "address_dns_unavailable"
+    if ipv4 is None:
+        return None, "address_dns_unavailable"
+    return None, "no_public_address" if allow_ipv6 else "no_public_ipv4"
 
 
 def _abort(stream):
@@ -179,17 +200,18 @@ def https_observation(domain, address):
     try:
         context = ssl.create_default_context()
         with socket.create_connection((address, 443), timeout=3) as raw:
-            with context.wrap_socket(raw, server_hostname=domain) as stream:
-                public_certificate = stream.getpeercert()
-                valid_until = datetime.fromtimestamp(ssl.cert_time_to_seconds(public_certificate["notAfter"]), timezone.utc)
-                tls = {"status": "verified", "protocol": stream.version(), "expires_utc": valid_until.isoformat(),
-                       "leaf_sha256": hashlib.sha256(stream.getpeercert(binary_form=True)).hexdigest()}
+            with context.wrap_socket(raw, server_hostname=domain, do_handshake_on_connect=False) as stream:
                 deadline = Timer(5, _abort, args=(stream,))
                 deadline.daemon = True
                 deadline.start()
                 try:
+                    stream.do_handshake()
+                    public_certificate = stream.getpeercert()
+                    valid_until = datetime.fromtimestamp(ssl.cert_time_to_seconds(public_certificate["notAfter"]), timezone.utc)
+                    tls = {"status": "verified", "protocol": stream.version(), "expires_utc": valid_until.isoformat(),
+                           "leaf_sha256": hashlib.sha256(stream.getpeercert(binary_form=True)).hexdigest()}
                     request = (f"GET / HTTP/1.1\r\nHost: {domain}\r\n"
-                               "Accept: text/html,*/*;q=0.1\r\n"
+                               "Accept: text/html,*/*;q=0.1\r\nCache-Control: no-cache\r\n"
                                "User-Agent: EdgeScope-ReleaseProof/1.0\r\nConnection: close\r\n\r\n")
                     stream.sendall(request.encode("ascii"))
                     with HTTPResponse(stream, method="GET") as response:
@@ -226,18 +248,14 @@ def receipt(domain, release_ref, status, days, expected_headers, observation):
     tls = observation["tls"]
     http = observation["http"]
     expiry_check = None
-    header_checks = None
-    http_check = None
-    if authorization["status"] == "required":
-        outcome = "authorization_required"
-    elif tls and tls["status"] == "invalid":
-        outcome = "fail"
-    elif http is None:
-        outcome = "unknown"
-    else:
+    if tls and tls["status"] == "verified":
         expiry = datetime.fromisoformat(tls["expires_utc"])
         checked_at = datetime.fromisoformat(observation["observed_utc"])
         expiry_check = expiry >= checked_at + timedelta(days=days)
+
+    header_checks = None
+    http_check = None
+    if http is not None:
         http_check = http["status"] == status
         header_checks = {}
         for header, wanted in expected_headers.items():
@@ -246,12 +264,20 @@ def receipt(domain, release_ref, status, days, expected_headers, observation):
             header_checks[header] = {"status": state, "expected": wanted,
                                      "observed": [value[:512] for value in values[:3]],
                                      "truncated": len(values) > 3 or any(len(value) > 512 for value in values)}
-        outcome = "pass" if expiry_check and http_check and all(
-            item["status"] == "match" for item in header_checks.values()
-        ) else "fail"
+
+    if authorization["status"] == "required":
+        outcome = "authorization_required"
+    elif (tls and tls["status"] == "invalid") or expiry_check is False or http_check is False:
+        outcome = "fail"
+    elif http is None:
+        outcome = "unknown"
+    elif any(item["status"] != "match" for item in header_checks.values()):
+        outcome = "fail"
+    else:
+        outcome = "pass"
     return {"domain": domain, "release_ref": release_ref, "observed_utc": observation["observed_utc"],
             "request": {"method": "GET", "path": "/", "port": 443},
-            "status": outcome, "reason": observation.get("reason"),
+            "status": outcome, "reason": observation.get("reason") or authorization.get("reason"),
             "authorization": authorization, "tls": tls,
             "certificate_check": {"minimum_days": days, "matched": expiry_check},
             "http": {"status": http["status"] if http else None, "expected_status": status, "matched": http_check},

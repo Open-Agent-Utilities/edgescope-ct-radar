@@ -40,7 +40,7 @@ b.disabled=false;b.textContent='Get my key';}
 <h2>Endpoints</h2>
 <p><span class="method">GET</span> <b>/v1/certs/{domain}/subdomains</b> — Unique subdomains observed in CT logs. Cached per tier freshness.</p>
 <p><span class="method">GET</span> <b>/v1/certs/{domain}/new-since/{ISO8601}</b> — Delta of subdomains first seen after a given timestamp. Establishes baseline on first call.</p>
-<p><span class="method">GET</span> <b>/v1/certs/{domain}/tls-posture</b> — Current TLS cert issuer, expiry, weakness signals.</p>
+<p><span class="method">GET</span> <b>/v1/certs/{domain}/tls-posture</b> — Current TLS certificate issuer, expiry and expiry warning. An unavailable check reports unknown.</p>
 <p><span class="method">POST</span> <b>/v1/watches</b> — Body <code>{"email":"…","domain":"…"}</code>. Adds to watchlist, establishes baseline.</p>
 
 <section id="release-proof" tabindex="-1"><h2>HTTPS release proof</h2>

@@ -285,22 +285,23 @@ def record_local_discovery(domain, observations):
 def tls_info(domain: str) -> dict:
     try:
         domain = domain_name(domain)
-        ip, reason = release_proof.public_address(domain)
+        ip, reason = release_proof.public_address(domain, allow_ipv6=True)
         if not ip:
-            return {"has_tls": False, "note": reason}
+            return {"has_tls": None, "status": "unknown", "note": reason}
         ctx = ssl.create_default_context()
         with socket.create_connection((ip, 443), timeout=12) as raw:
             with ctx.wrap_socket(raw, server_hostname=domain) as ss:
                 cert = ss.getpeercert()
-        ne = cert.get("notAfter")
-        from email.utils import parsedate_to_datetime as _pd
-        exp = _pd(ne) if ne else None
-        days = (exp - datetime.now(exp.tzinfo)).days if exp else None
-        return {"has_tls": True, "issuer": dict(x[0] for x in cert.get("issuer", [])).get("organizationName",""),
-                "expires_utc": exp.isoformat() if exp else "", "days_remaining": days,
-                "expiring_soon": days is not None and days < 21}
-    except Exception as e:
-        return {"has_tls": False, "note": str(e)[:100]}
+        expires = datetime.fromtimestamp(ssl.cert_time_to_seconds(cert["notAfter"]), timezone.utc)
+        days = (expires - datetime.now(timezone.utc)).days
+        return {"has_tls": True, "status": "verified",
+                "issuer": dict(x[0] for x in cert.get("issuer", [])).get("organizationName", ""),
+                "expires_utc": expires.isoformat(), "days_remaining": days, "expiring_soon": days < 21}
+    except ssl.SSLCertVerificationError:
+        return {"has_tls": None, "status": "invalid", "note": "certificate_verification_failed"}
+    except (OSError, ValueError, KeyError):
+        return {"has_tls": None, "status": "unknown", "note": "tls_unavailable"}
+
 
 def tier_limits(row):
     return TIERS[row["tier"]]

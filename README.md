@@ -41,7 +41,7 @@ the HTTP status, selected header comparisons, verified certificate expiry
 and fingerprint, and an observation timestamp. Default expected status is 200.
 A certificate verification error or a confirmed mismatch fails the check.
 Unreachable HTTPS is unknown. The service uses Cloudflare DoH through
-`/usr/bin/curl`. Each completed lookup uses one call.
+`/usr/bin/curl`. An observation, challenge or unknown result uses one call.
 
 `release_ref` is your label for the receipt. For a serving check, expect an
 `x-release-revision` response header containing the commit your deployment
