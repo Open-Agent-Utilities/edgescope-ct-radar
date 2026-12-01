@@ -182,8 +182,7 @@ def ct_timestamp(value):
         return None
 
 
-def summarize(domain: str) -> dict:
-    entries = ct_fetch(domain)
+def _summarize_entries(domain: str, entries: list[dict], timestamp_source: str) -> dict:
     observations = {}
     for entry in entries:
         entry_time = ct_timestamp(entry.get("entry_timestamp"))
@@ -216,8 +215,30 @@ def summarize(domain: str) -> dict:
         "domain": domain, "total_certs": len(entries),
         "unique_subdomains": len(observations), "subdomains": names,
         "subdomain_observations": subdomain_observations,
-        "timestamp_source": "crt.sh results",
+        "timestamp_source": timestamp_source,
     }
+
+
+def summarize(domain: str) -> dict:
+    return _summarize_entries(domain, ct_fetch(domain), "crt.sh results")
+
+
+def summarize_inventory(domain: str, *, public=False) -> dict:
+    try:
+        return summarize(domain)
+    except CTProviderError as primary:
+        if not _certspotter.enabled:
+            raise
+        try:
+            entries = _certspotter.fetch(domain, public=public)
+        except CTProviderError as fallback:
+            raise CTProviderError(str(primary), fallback_reason=str(fallback)) from None
+        return {**_summarize_entries(domain, entries, "Cert Spotter"),
+                "coverage": "unexpired_certificate_page"}
+
+
+def summarize_public_inventory(domain: str) -> dict:
+    return summarize_inventory(domain, public=True)
 
 
 def record_local_discovery(domain, observations):
@@ -280,7 +301,7 @@ async def certs_subdomains(request: Request, domain: str, limit: int = 100,
     except ValueError:
         raise HTTPException(400, detail={"error": "invalid_domain"}) from None
     cap = min(tier_limits(row)["domains"] * 8, 30 if row["tier"] == "free" else 200)
-    result = await observe_inventory(domain, summarize, record_local_discovery, _ct_observations)
+    result = await observe_inventory(domain, summarize_inventory, record_local_discovery, _ct_observations)
     request.state.es_key = row
     return ok(limit_inventory(result, max(0, min(cap, limit))))
 
@@ -551,15 +572,17 @@ def _registry_auth():
 # ---- SEO: sitemap.xml + robots.txt (shared module) ----
 import sys as _sse
 _sse.path.insert(0, "/home/hermes/apps/_shared")
-from _shared_mirror.edge_tools import EDGE_PAGE, fetch_crt_sh, limit_inventory, observe_inventory
+from _shared_mirror.ct_spotter import CertSpotterSource, read_key
+from _shared_mirror.edge_tools import CTProviderError, EDGE_PAGE, fetch_crt_sh, limit_inventory, observe_inventory
 from _shared_mirror.public_utility import Observations, domain_name, mount_public_utilities
 
+_certspotter = CertSpotterSource(read_key())
 _ct_observations = Observations(capacity=64, parallel=3)
 _public_ct_observations = Observations(capacity=64, parallel=2)
 
 
 async def _public_subdomains(domain, body):
-    result = await observe_inventory(domain, summarize, record_local_discovery, _public_ct_observations)
+    result = await observe_inventory(domain, summarize_public_inventory, record_local_discovery, _public_ct_observations)
     return limit_inventory(result, 30)
 
 

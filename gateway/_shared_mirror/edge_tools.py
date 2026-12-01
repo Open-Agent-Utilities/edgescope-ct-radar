@@ -15,6 +15,10 @@ CT_BYTES = 6 * 1024 * 1024
 class CTProviderError(RuntimeError):
     """Stable public reason for an incomplete provider result."""
 
+    def __init__(self, reason, *, fallback_reason=None):
+        super().__init__(reason)
+        self.fallback_reason = fallback_reason
+
 
 def fetch_crt_sh(domain):
     query = urllib.parse.urlencode({"q": "%." + domain, "output": "json"})
@@ -43,9 +47,13 @@ async def observe_inventory(domain, summarize, record, observations):
             result = await asyncio.to_thread(summarize, domain)
         except RuntimeError as error:
             reason = str(error) if isinstance(error, CTProviderError) else "unavailable"
-            return {"domain": domain, "status": "unknown", "provider_error": reason, "total_certs": None, "unique_subdomains": None,
-                    "subdomains": [], "subdomain_observations": [], "timestamp_source": "crt.sh",
-                    "observed_at": utc_now()}
+            unknown = {"domain": domain, "status": "unknown", "provider_error": reason, "total_certs": None,
+                       "unique_subdomains": None, "subdomains": [], "subdomain_observations": [],
+                       "timestamp_source": "crt.sh", "observed_at": utc_now()}
+            if isinstance(error, CTProviderError) and error.fallback_reason:
+                unknown["fallback_source"] = "Cert Spotter"
+                unknown["fallback_error"] = error.fallback_reason
+            return unknown
         entries = await asyncio.to_thread(record, domain, result["subdomain_observations"])
         return {**result, "status": "observed", "subdomain_observations": entries, "observed_at": utc_now()}
 
@@ -67,7 +75,8 @@ EDGE_PAGE = {
     "button": "Find subdomains",
     "kind": "ct",
     "notes": (
-        "EdgeScope reads public Certificate Transparency entries from crt.sh. A name in a certificate can be old, retired or still in use.",
+        "EdgeScope reads public Certificate Transparency entries from crt.sh. When the configured Cert Spotter fallback is used, it searches one page of unexpired certificates.",
+        "A name in a certificate can be old, retired or still in use.",
         "The log-entry timestamp, certificate validity start and EdgeScope’s first local observation come from separate events. The dates describe the returned sample.",
         "The free page displays up to 30 names. Results show the number found in the provider response and whether the display was capped.",
     ),

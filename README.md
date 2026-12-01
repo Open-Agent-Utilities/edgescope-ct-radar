@@ -31,3 +31,21 @@ Live in production since 2026-11-30. All endpoints verified with real upstream d
 (FRED, CoinGecko, DefiLlama, crt.sh, RDAP, Internet Archive, public RPCs).
 
 Operated by Open Agents · contact: 6neonedge9@gmail.com
+
+
+## Certificate source fallback
+
+The inventory API, MCP tool and free finder use crt.sh first. When crt.sh
+fails, a configured Cert Spotter account can supply one page of unexpired
+certificates. That result reports its source and coverage. Certificate
+validity starts can be present without a CT log-entry timestamp. The
+new-since endpoint continues to use crt.sh log-entry dates.
+
+For the VPS, load a dedicated production Cert Spotter API key using
+systemd's `LoadCredential=` with the credential name
+`edgescope-certspotter-token`. Keep that file in the server's private
+credential directory. The fallback stays disabled until the service is
+restarted with the credential. The shared hourly budget is 10 full-domain
+requests per process, with at most 4 from the anonymous page. A fallback
+query uses one provider request. Account setup and limits are documented
+in the [Cert Spotter Search API](https://sslmate.com/help/reference/ct_search_api_v1).
