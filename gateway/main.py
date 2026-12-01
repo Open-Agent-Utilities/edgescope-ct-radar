@@ -551,11 +551,11 @@ def docs(): return (STATIC / "es_docs.html").read_text()
 import sys as _sys
 _sys.path.insert(0, "/home/hermes/apps/_shared")
 from mcp_transport import build_mcp_router, _proxy, format_tool_path
-from _shared_mirror import release_proof
+from _shared_mirror import release_proof, wordpress_presence
 
 
 _MCP_PORT = 8804
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.2.0', 'Certificate Transparency inventory, live TLS posture and owner-authorized HTTPS release proof.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.3.0', 'Certificate Transparency inventory, live TLS posture, HTTPS release proof and WordPress presence.')
 
 _MCP_TOOL_TABLE = [
     {"name": 'esc_subdomains', "description": 'Subdomain inventory from CT logs', "method": 'GET', "path": '/v1/certs/{domain}/subdomains',
@@ -564,6 +564,8 @@ _MCP_TOOL_TABLE = [
      "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
     {"name": "esc_release_proof", "description": release_proof.DESCRIPTION, "method": "POST",
      "path": "/v1/releases/proof", "schema": release_proof.SCHEMA, "body": True},
+    {"name": "esc_wordpress_presence", "description": wordpress_presence.DESCRIPTION, "method": "POST",
+     "path": "/v1/sites/wordpress-presence", "schema": wordpress_presence.SCHEMA, "body": True},
 ]
 
 def _mcp_handler(tool, args, caller_key):
@@ -607,8 +609,16 @@ _certspotter = CertSpotterSource(read_key())
 _ct_observations = Observations(capacity=64, parallel=3)
 _public_ct_observations = Observations(capacity=64, parallel=2)
 
-_release_observations = Observations(parallel=3)
-_release_budget = PublicBudget()
+_site_observations = Observations(parallel=3)
+_site_budget = PublicBudget()
+
+
+async def _observe_site(domain, key_hash, observer):
+    _site_budget.spend(key_hash)
+    return await _site_observations.get(
+        (observer, key_hash, domain), lambda: asyncio.to_thread(observer, domain, key_hash),
+        cache_if=lambda _: False,
+    )
 
 
 @app.post("/v1/releases/proof", description=release_proof.DESCRIPTION,
@@ -621,14 +631,26 @@ async def release_proof_check(request: Request, authpair: tuple = Depends(auth_d
         domain, ref, status, days, headers = release_proof.request_values(body)
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
-    key_hash = row["key_hash"]
-    _release_budget.spend(key_hash)
-    snapshot = await _release_observations.get(
-        (key_hash, domain), lambda: asyncio.to_thread(release_proof.observe, domain, key_hash),
-        cache_if=lambda _: False,
-    )
+    snapshot = await _observe_site(domain, row["key_hash"], release_proof.observe)
     request.state.es_key = row
     return ok(release_proof.receipt(domain, ref, status, days, headers, snapshot))
+
+
+@app.post("/v1/sites/wordpress-presence", description=wordpress_presence.DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": wordpress_presence.SCHEMA}}}})
+async def wordpress_presence_check(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    body = await json_object(request)
+    try:
+        if set(body) != {"domain"}:
+            raise ValueError("Send one domain.")
+        domain = release_proof.owner_hostname(body["domain"])
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    result = await _observe_site(domain, row["key_hash"], wordpress_presence.observe)
+    request.state.es_key = row
+    return ok(result)
 
 
 async def _public_subdomains(domain, body):

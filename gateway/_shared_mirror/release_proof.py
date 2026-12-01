@@ -47,12 +47,17 @@ SCHEMA = {
 }
 
 
+def owner_hostname(value):
+    domain = domain_name(value)
+    if len(PROOF_PREFIX + domain) > 253:
+        raise ValueError("This host name is too long for the DNS ownership record.")
+    return domain
+
+
 def request_values(body):
     if set(body) - SCHEMA["properties"].keys():
         raise ValueError("Send only fields listed in the tool schema.")
-    domain = domain_name(body.get("domain"))
-    if len(PROOF_PREFIX + domain) > 253:
-        raise ValueError("This host name is too long for the DNS ownership record.")
+    domain = owner_hostname(body.get("domain"))
     release_ref = body.get("release_ref")
     if "release_ref" in body and (not isinstance(release_ref, str) or not REVISION.fullmatch(release_ref)):
         raise ValueError("Use a commit or deployment identifier of 1–128 characters for release_ref.")
@@ -192,7 +197,16 @@ def _abort(stream):
         pass
 
 
-def https_observation(domain, address):
+def _release_response(response, _domain):
+    headers = {}
+    for header, value in response.getheaders():
+        header = header.lower()
+        if header in HEADERS:
+            headers.setdefault(header, []).append(value.strip(" \t"))
+    return {"status": response.status, "headers": headers}
+
+
+def https_observation(domain, address, *, read_response=_release_response):
     # SNI and certificate verification use the authorized name. The socket
     # only receives the resolved literal, and the request has no redirects,
     # credentials or caller-supplied path and headers.
@@ -216,12 +230,7 @@ def https_observation(domain, address):
                     stream.sendall(request.encode("ascii"))
                     with HTTPResponse(stream, method="GET") as response:
                         response.begin()
-                        headers = {}
-                        for header, value in response.getheaders():
-                            header = header.lower()
-                            if header in HEADERS:
-                                headers.setdefault(header, []).append(value.strip(" \t"))
-                        return tls, {"status": response.status, "headers": headers}, None
+                        return tls, read_response(response, domain), None
                 finally:
                     deadline.cancel()
     except ssl.SSLCertVerificationError as error:
@@ -231,7 +240,7 @@ def https_observation(domain, address):
         return tls, None, "https_response_unavailable" if tls["status"] == "verified" else "tls_unavailable"
 
 
-def observe(domain, key_hash):
+def observe(domain, key_hash, *, read_response=_release_response):
     scope = _authorization(domain, key_hash)
     base = {"authorization": scope, "tls": None, "http": None}
     if scope["status"] != "verified":
@@ -239,7 +248,7 @@ def observe(domain, key_hash):
     address, reason = public_address(domain)
     if not address:
         return {**base, "reason": reason, "observed_utc": utc_now()}
-    tls, http, reason = https_observation(domain, address)
+    tls, http, reason = https_observation(domain, address, read_response=read_response)
     return {**base, "tls": tls, "http": http, "reason": reason, "observed_utc": utc_now()}
 
 

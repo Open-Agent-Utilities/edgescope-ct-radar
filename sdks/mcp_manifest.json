@@ -1,6 +1,6 @@
 {
   "name": "edgescope-ct-radar",
-  "description": "Certificate Transparency inventory, live TLS posture and owner-authorized HTTPS release proof.",
+  "description": "Certificate Transparency inventory, live TLS posture, HTTPS release proof and owner-authorized WordPress presence.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://edge-compliance-node.org",
@@ -111,6 +111,23 @@
                 "maxLength": 512
               }
             }
+          }
+        }
+      }
+    },
+    {
+      "name": "esc_wordpress_presence",
+      "description": "Check an authorized HTTPS homepage for WordPress and return the public signals behind the result.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "domain"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "type": "string",
+            "maxLength": 232
           }
         }
       }

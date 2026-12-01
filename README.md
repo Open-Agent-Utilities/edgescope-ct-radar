@@ -48,6 +48,31 @@ Unreachable HTTPS is unknown. The service uses Cloudflare DoH through
 actually publishes. Header values are compared exactly after trimming boundary
 whitespace. Duplicate header fields do not match a single expected value.
 
+## Check WordPress presence
+
+Call MCP tool `esc_wordpress_presence` or send the same JSON with your bearer
+key to `POST /v1/sites/wordpress-presence`.
+
+```json
+{"domain":"edge-compliance-node.org"}
+```
+
+The check uses the same hostname and key-scoped DNS consent as HTTPS release
+proof. EdgeScope's own host is ready to try. For any other host you operate,
+publish the TXT challenge and retry with the same key. The check reads one
+HTTPS homepage from a public IPv4 edge and samples up to 128 KiB of HTML.
+
+`detected` requires two agreeing types of WordPress evidence. HTTP and HTML
+copies of the REST discovery relation count as one type. Other types are
+the generator declaration and same-origin assets under conventional WordPress
+directories. A lone clue, conflicting evidence, redirect or incomplete sample
+is `inconclusive`. A complete sample with no evidence is `not_detected` for
+that response. Headless or customized installations can hide these clues.
+
+The timestamped receipt cites signal categories and their source. It contains
+no WordPress versions, plugin or theme names, or raw HTML. Linked URLs and
+WordPress endpoints are never contacted. A returned result uses one call.
+
 ## Deployment shape
 - FastAPI gateway (systemd user service) on the VPS, fronted by a Cloudflare Tunnel
 - SQLite (WAL) for keys, metering, watches, invoices; Stripe (LIVE) subscriptions for paid tiers
