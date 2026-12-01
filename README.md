@@ -72,7 +72,7 @@ is `not_detected` for that response. Headless or customized installations can hi
 The timestamped receipt cites signal categories and their source. It contains
 no WordPress versions, plugin or theme names, or raw HTML. Linked URLs and
 WordPress endpoints are never contacted. A returned result uses one call.
-WordPress presence, HTTPS release proof and header monitoring share the same per-minute limits.
+WordPress presence, HTTPS release proof, header monitoring and reachability share the same per-minute limits.
 
 ## Monitor one expected HTTPS header
 
@@ -100,6 +100,32 @@ to try. Other hosts use the same DNS TXT authorization as HTTPS release proof.
 The check takes one public IPv4 view of the root response, with exact
 single-value matching. Retests are caller-triggered. A key can save 3, 25 or
 250 baselines on the free, Watchdog or SOC tier respectively.
+
+## Check site reachability
+
+Call MCP tool `esc_reachability` or send the same JSON with your bearer key to
+`POST /v1/sites/reachability`.
+
+```json
+{"domain":"edge-compliance-node.org"}
+```
+
+EdgeScope's own host is ready to try. Other hosts use the DNS TXT authorization
+for HTTPS release proof. Each check uses one VPS vantage, resolves the exact
+hostname, and checks its HTTPS root with a validated public address. IPv4 is
+preferred, with IPv6 used when DNS supplies no usable IPv4. The result names
+the stage when DNS, TCP, TLS or HTTP fails.
+
+A 2xx response establishes reachability. A redirect or 4xx identifies the
+response the server returned. Those statuses and inconclusive observations
+leave the incident timeline alone. A definite failure opens one incident.
+Another failed check reports its current stage and preserves the first
+failure receipt. A later 2xx issues a dated recovery linked to that incident.
+
+Checks are caller-triggered. Save returned JSON to keep older receipts.
+The service saves the latest failure and recovery per tracked host. History
+is available for 3, 25 or 250 hosts on the free, Watchdog and SOC tiers,
+respectively. Reaching that limit still returns the current observation.
 
 ## Deployment shape
 - FastAPI gateway (systemd user service) on the VPS, fronted by a Cloudflare Tunnel

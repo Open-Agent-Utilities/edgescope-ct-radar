@@ -28,7 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, HTMLResponse, JSONResponse, RedirectResponse, PlainTextResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
-from _shared_mirror import header_monitor
+from _shared_mirror import header_monitor, reachability
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 DB_PATH = os.environ.get("ES_DB_PATH", str(BASE_DIR / "data" / "edgescope.db"))
@@ -92,6 +92,7 @@ def migrate():
             source TEXT, external_id TEXT, tier TEXT, email TEXT, payload_json TEXT DEFAULT '{}');
         """)
         c.execute(header_monitor.CREATE_TABLE)
+        c.execute(reachability.CREATE_TABLE)
 migrate()
 
 def _h(x): return hashlib.sha256(x.encode()).hexdigest()
@@ -558,7 +559,7 @@ from _shared_mirror import release_proof, wordpress_presence
 
 
 _MCP_PORT = 8804
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.4.0', 'Certificate Transparency inventory, live TLS posture, HTTPS release proof, WordPress presence and HTTPS header monitoring.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.5.0', 'Certificate Transparency inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring and reachability.')
 
 _MCP_TOOL_TABLE = [
     {"name": 'esc_subdomains', "description": 'Subdomain inventory from CT logs', "method": 'GET', "path": '/v1/certs/{domain}/subdomains',
@@ -571,6 +572,8 @@ _MCP_TOOL_TABLE = [
      "path": "/v1/sites/wordpress-presence", "schema": wordpress_presence.SCHEMA, "body": True},
     {"name": "esc_header_monitor", "description": header_monitor.DESCRIPTION, "method": "POST",
      "path": "/v1/sites/https-header-monitor", "schema": header_monitor.SCHEMA, "body": True},
+    {"name": "esc_reachability", "description": reachability.DESCRIPTION, "method": "POST",
+     "path": "/v1/sites/reachability", "schema": reachability.SCHEMA, "body": True},
 ]
 
 def _mcp_handler(tool, args, caller_key):
@@ -676,6 +679,30 @@ async def https_header_monitor(request: Request, authpair: tuple = Depends(auth_
             domain, header, expected, snapshot,
         )
     except header_monitor.InactiveKey:
+        raise HTTPException(403, detail={"error": "key_disabled"}) from None
+    request.state.es_key = row
+    return ok(result)
+
+
+@app.post("/v1/sites/reachability", description=reachability.DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": reachability.SCHEMA}}}})
+async def site_reachability(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    body = await json_object(request)
+    try:
+        if set(body) != {"domain"}:
+            raise ValueError("Send one domain.")
+        domain = release_proof.owner_hostname(body["domain"])
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    key_hash = row["key_hash"]
+    sample = await _observe_site(domain, key_hash, reachability.observe)
+    try:
+        result = await asyncio.to_thread(
+            reachability.record, conn, key_hash, TIERS[row["tier"]]["domains"], domain, sample,
+        )
+    except reachability.InactiveKey:
         raise HTTPException(403, detail={"error": "key_disabled"}) from None
     request.state.es_key = row
     return ok(result)

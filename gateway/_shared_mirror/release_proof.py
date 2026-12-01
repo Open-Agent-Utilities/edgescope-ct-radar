@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPException, HTTPResponse
+import errno
 import hashlib
 import hmac
 import ipaddress
@@ -89,7 +90,7 @@ def _challenge(key_hash, domain, today):
             "expires_utc": datetime.fromtimestamp(expiry * 86400, timezone.utc).isoformat()}
 
 
-def dns_answers(name, kind):
+def dns_lookup(name, kind):
     record_type = {"A": 1, "TXT": 16, "AAAA": 28}[kind]
     query = urlencode({"name": name, "type": kind})
     # DNS consent is read over verified HTTPS. The resolver is fixed and its
@@ -101,38 +102,43 @@ def dns_answers(name, kind):
     try:
         result = subprocess.run(command, capture_output=True, timeout=5, check=False)
         if result.returncode or len(result.stdout) > 65536:
-            return None
+            return "unavailable", []
         response = json.loads(result.stdout)
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        return None
+        return "unavailable", []
     if not isinstance(response, dict) or response.get("TC") is True or response.get("Status") not in (0, 3):
-        return None
+        return "unavailable", []
     questions = response.get("Question")
     if not isinstance(questions, list) or len(questions) != 1 or not isinstance(questions[0], dict):
-        return None
+        return "unavailable", []
     question = questions[0]
     question_name = question.get("name")
     if not isinstance(question_name, str) or question_name.rstrip(".").lower() != name or question.get("type") != record_type:
-        return None
+        return "unavailable", []
     if response["Status"] == 3:
-        return []
+        return "nxdomain", []
     answer = response.get("Answer", [])
     if not isinstance(answer, list):
-        return None
+        return "unavailable", []
     records = []
     for item in answer:
         if not isinstance(item, dict):
-            return None
+            return "unavailable", []
         if item.get("type") != record_type:
             continue
         owner, value = item.get("name"), item.get("data")
         if not isinstance(owner, str) or not isinstance(value, str):
-            return None
+            return "unavailable", []
         records.append((owner.rstrip(".").lower(), value))
-    return records
+    return "answered", records
 
 
-def _authorization(domain, key_hash):
+def dns_answers(name, kind):
+    status, records = dns_lookup(name, kind)
+    return None if status == "unavailable" else records
+
+
+def authorize_host(domain, key_hash):
     if domain == DEMO_HOST:
         return {"status": "verified", "method": "operator_authorized"}
     answers = dns_answers(PROOF_PREFIX + domain, "TXT")
@@ -206,14 +212,23 @@ def _release_response(response, _domain):
     return {"status": response.status, "headers": headers}
 
 
-def https_observation(domain, address, *, read_response=_release_response):
+_LOCAL_CONNECTIVITY_ERRORS = {
+    errno.EACCES, errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT, errno.ENETDOWN,
+    errno.ENETUNREACH, errno.EHOSTUNREACH, errno.EPERM,
+}
+
+
+def https_observation(domain, address, *, read_response=_release_response, diagnose=False):
     # SNI and certificate verification use the authorized name. The socket
     # only receives the resolved literal, and the request has no redirects,
     # credentials or caller-supplied path and headers.
     tls = {"status": "unknown"}
+    phase = "local"
     try:
         context = ssl.create_default_context()
+        phase = "tcp"
         with socket.create_connection((address, 443), timeout=3) as raw:
+            phase = "tls"
             with context.wrap_socket(raw, server_hostname=domain, do_handshake_on_connect=False) as stream:
                 deadline = Timer(5, _abort, args=(stream,))
                 deadline.daemon = True
@@ -224,6 +239,7 @@ def https_observation(domain, address, *, read_response=_release_response):
                     valid_until = datetime.fromtimestamp(ssl.cert_time_to_seconds(public_certificate["notAfter"]), timezone.utc)
                     tls = {"status": "verified", "protocol": stream.version(), "expires_utc": valid_until.isoformat(),
                            "leaf_sha256": hashlib.sha256(stream.getpeercert(binary_form=True)).hexdigest()}
+                    phase = "http"
                     request = (f"GET / HTTP/1.1\r\nHost: {domain}\r\n"
                                "Accept: text/html,*/*;q=0.1\r\nCache-Control: no-cache\r\n"
                                "User-Agent: EdgeScope-ReleaseProof/1.0\r\nConnection: close\r\n\r\n")
@@ -236,12 +252,19 @@ def https_observation(domain, address, *, read_response=_release_response):
     except ssl.SSLCertVerificationError as error:
         return {"status": "invalid", "reason": "certificate_verification_failed",
                 "verify_code": error.verify_code}, None, "certificate_verification_failed"
-    except (OSError, HTTPException, ValueError, KeyError):
-        return tls, None, "https_response_unavailable" if tls["status"] == "verified" else "tls_unavailable"
+    except (OSError, HTTPException, ValueError, KeyError) as error:
+        if not diagnose:
+            return tls, None, "https_response_unavailable" if tls["status"] == "verified" else "tls_unavailable"
+        if phase == "local" or isinstance(error, (ValueError, KeyError)):
+            return tls, None, "probe_unavailable"
+        if getattr(error, "errno", None) in _LOCAL_CONNECTIVITY_ERRORS:
+            return tls, None, "probe_network_unavailable"
+        return tls, None, {"tcp": "tcp_unavailable", "tls": "tls_handshake_unavailable",
+                           "http": "http_response_unavailable"}[phase]
 
 
 def observe(domain, key_hash, *, read_response=_release_response):
-    scope = _authorization(domain, key_hash)
+    scope = authorize_host(domain, key_hash)
     base = {"authorization": scope, "tls": None, "http": None}
     if scope["status"] != "verified":
         return {**base, "observed_utc": utc_now()}
