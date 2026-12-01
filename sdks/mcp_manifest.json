@@ -1,6 +1,6 @@
 {
   "name": "edgescope-ct-radar",
-  "description": "Certificate Transparency inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring, reachability and domain lookalikes.",
+  "description": "Certificate Transparency inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring, reachability, domain lookalikes, and supplied homepage script inventory.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://edge-compliance-node.org",
@@ -208,6 +208,29 @@
           "candidate": {
             "type": "string",
             "maxLength": 254
+          }
+        }
+      }
+    },
+    {
+      "name": "esc_script_inventory",
+      "description": "Inventory cross-origin script references from one supplied homepage HTML capture. No network requests.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "page_url",
+          "html"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "page_url": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "html": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 131072
           }
         }
       }

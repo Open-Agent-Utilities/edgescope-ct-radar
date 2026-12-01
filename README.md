@@ -214,3 +214,9 @@ The public fallback omits wildcard patterns from hostname dates. A failed
 lookup after an empty primary response reports unknown. In inventory results,
 `display_truncated` describes the result cap and `truncated` also includes
 partial provider coverage.
+
+## Homepage script inventory
+
+Call `esc_script_inventory` over MCP or send `{"page_url":"https://example.com/","html":"<script src='https://cdn.example.org/app.js'></script>"}` to `POST /v1/sites/script-inventory` with your EdgeScope key.
+
+The dated receipt inventories static cross-origin script references in one supplied capture. It resolves relative paths, omits query strings and fragments, and reports unresolved references and truncation. The server makes no network requests, observes no runtime behavior, and does not store the submitted HTML.

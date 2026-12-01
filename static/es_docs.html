@@ -110,8 +110,17 @@ curl -H "Authorization: Bearer es_KEY" \
 <tr><td>SOC</td><td>5,000</td><td>250</td><td>5 min</td></tr></table>
 
 <!-- public-tools-start -->
-<section><h2>Public tools</h2><ul><li><a href="/subdomain-finder">Subdomain finder</a></li></ul><p>Agent example: call <code>esc_subdomains</code> with <code>{"domain":"example.com"}</code>. REST: <code>GET /v1/certs/example.com/subdomains</code> with your API key. Use <code>status</code>, <code>truncated</code> and each observation’s separate timestamps. To verify a site deploy, use <a href="#release-proof">HTTPS release proof</a>. See <a href="#wordpress-presence">WordPress presence</a> for a check backed by homepage signals. Use the <a href="#header-monitor">HTTPS header monitor</a> to retest against a saved baseline. Use <a href="#reachability">HTTPS reachability</a> to diagnose an outage and verify recovery. Use the <a href="#domain-lookalike">domain lookalike comparison</a> to review a supplied hostname.</p></section>
+<section><h2>Public tools</h2><ul><li><a href="/subdomain-finder">Subdomain finder</a></li></ul><p>Agent example: call <code>esc_subdomains</code> with <code>{"domain":"example.com"}</code>. REST: <code>GET /v1/certs/example.com/subdomains</code> with your API key. Use <code>status</code>, <code>truncated</code> and each observation’s separate timestamps. To verify a site deploy, use <a href="#release-proof">HTTPS release proof</a>. See <a href="#wordpress-presence">WordPress presence</a> for a check backed by homepage signals. Use the <a href="#header-monitor">HTTPS header monitor</a> to retest against a saved baseline. Use <a href="#reachability">HTTPS reachability</a> to diagnose an outage and verify recovery. Use the <a href="#domain-lookalike">domain lookalike comparison</a> to review a supplied hostname. Use the <a href="#script-inventory">homepage script inventory</a> to save a deployment baseline.</p></section>
 <!-- public-tools-end -->
+<section id="script-inventory" tabindex="-1"><h2>Homepage script inventory</h2>
+<p>Call <code>esc_script_inventory</code> over MCP, or send the same JSON with your EdgeScope key to <code>POST /v1/sites/script-inventory</code>.</p>
+<pre><code>{
+  "page_url": "https://edge-compliance-node.org/",
+  "html": "&lt;script src='https://cdn.example.org/app.js'&gt;&lt;/script&gt;"
+}</code></pre>
+<p>Supply up to 128 KiB of HTML. The dated receipt lists cross-origin script references found in static markup. Query strings and fragments are omitted. Save the receipt as a baseline for your next deployment.</p>
+<p>The check makes no network requests and observes neither dynamically loaded scripts nor execution. The coverage field reports unresolved references and the 100-reference cap.</p>
+</section>
 </main>
 <footer>EdgeScope · Open Agents · support@edge-compliance-node.org</footer>
 </body></html>
