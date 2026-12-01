@@ -4,6 +4,8 @@ from __future__ import annotations
 import ctypes
 from ctypes.util import find_library
 from functools import lru_cache
+from itertools import islice
+import os
 from pathlib import Path
 import unicodedata
 
@@ -31,18 +33,22 @@ class ComparisonUnavailable(Exception):
 
 @lru_cache(maxsize=1)
 def _suffix_list():
+    source = Path(__file__).with_name("public-suffix-list.dat")
     try:
+        with source.open(encoding="utf-8") as file:
+            version = next(line.removeprefix("// VERSION: ").strip()
+                           for line in islice(file, 16) if line.startswith("// VERSION: "))
         lib = ctypes.CDLL(find_library("psl") or "libpsl.so.5")
-        lib.psl_builtin.argtypes = []
-        lib.psl_builtin.restype = ctypes.c_void_p
+        lib.psl_load_file.argtypes = [ctypes.c_char_p]
+        lib.psl_load_file.restype = ctypes.c_void_p
         lib.psl_registrable_domain.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
         lib.psl_registrable_domain.restype = ctypes.c_char_p
-        context = lib.psl_builtin()
-    except (OSError, AttributeError) as error:
+        context = lib.psl_load_file(os.fsencode(source))
+    except (OSError, AttributeError, StopIteration, UnicodeError) as error:
         raise ComparisonUnavailable("suffix_data_unavailable") from error
     if not context:
         raise ComparisonUnavailable("suffix_data_unavailable")
-    return lib, context
+    return lib, context, version
 
 
 @lru_cache(maxsize=1)
@@ -79,7 +85,7 @@ def _hostname(value, limit):
 
 
 def _registrable(hostname):
-    lib, context = _suffix_list()
+    lib, context, _ = _suffix_list()
     value = lib.psl_registrable_domain(context, hostname.encode("ascii"))
     if value is None:
         raise ValueError("Use a hostname with a registrable domain below its public suffix.")
@@ -160,4 +166,4 @@ def compare(reference, candidate, candidate_domain, authorization):
         signals.append("reference_label_in_subdomain")
 
     return {**result, "status": "similar" if signals else "no_signal", "signals": signals,
-            "sources": {"public_suffixes": "libpsl built-in snapshot", "unicode_confusables": UNICODE_VERSION}}
+            "sources": {"public_suffixes": _suffix_list()[2], "unicode_confusables": UNICODE_VERSION}}

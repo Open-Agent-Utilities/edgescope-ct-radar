@@ -153,10 +153,11 @@ A reference domain embedded in another hostname's subdomains is also
 reported. Signals describe the supplied names and their structure.
 A DNS subdomain relationship alone leaves ownership and affiliation open.
 
-The gateway uses `idna` for nontransitional IDNA, the system `libpsl` snapshot
-including private suffixes for boundaries, and a data-only copy of Unicode
-16.0.0 confusable mappings distributed with the Unicode License. Signal
-results are scoped to those sources. Each returned result uses one call.
+The gateway uses `idna` for nontransitional IDNA and `libpsl` to read a dated
+copy of the official Public Suffix List, including private suffixes. Responses
+identify the suffix snapshot and Unicode 16.0.0 confusable data version.
+The vendored lists retain their upstream license notices. Each returned result
+uses one call.
 
 ## Deployment shape
 - FastAPI gateway (systemd user service) on the VPS, fronted by a Cloudflare Tunnel

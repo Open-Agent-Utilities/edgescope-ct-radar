@@ -26,6 +26,9 @@ class DomainLookalikeTests(TestCase):
         self.assertEqual(resp["candidate_registrable"],"second.github.io")
         self.assertEqual(compare("one.brand.co.uk","brand.co.uk")["status"],"within_reference")
         self.assertEqual(compare("one.www.ck","www.ck")["candidate_registrable"],"www.ck")
+        idn=compare("branch.食狮.公司.cn","食狮.公司.cn")
+        self.assertEqual(idn["candidate_registrable"],"xn--85x722f.xn--55qx5d.cn")
+        self.assertEqual(idn["status"],"within_reference")
         with self.assertRaises(ValueError):
             compare("co.uk")
         with self.assertRaises(ValueError):
