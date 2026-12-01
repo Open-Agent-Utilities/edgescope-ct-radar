@@ -1,6 +1,6 @@
 {
   "name": "edgescope-ct-radar",
-  "description": "Certificate Transparency inventory, live TLS posture, HTTPS release proof and owner-authorized WordPress presence.",
+  "description": "Certificate Transparency inventory, live TLS posture, HTTPS release proof, WordPress presence and HTTPS header monitoring.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://edge-compliance-node.org",
@@ -128,6 +128,43 @@
           "domain": {
             "type": "string",
             "maxLength": 232
+          }
+        }
+      }
+    },
+    {
+      "name": "esc_header_monitor",
+      "description": "Save a matching HTTPS header baseline on an authorized host and retest for changes or recovery.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "domain",
+          "header",
+          "expected"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "type": "string",
+            "maxLength": 232
+          },
+          "header": {
+            "type": "string",
+            "enum": [
+              "cache-control",
+              "content-security-policy",
+              "permissions-policy",
+              "referrer-policy",
+              "strict-transport-security",
+              "x-content-type-options",
+              "x-frame-options",
+              "x-release-revision"
+            ]
+          },
+          "expected": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
           }
         }
       }

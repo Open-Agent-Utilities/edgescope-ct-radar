@@ -72,7 +72,34 @@ is `not_detected` for that response. Headless or customized installations can hi
 The timestamped receipt cites signal categories and their source. It contains
 no WordPress versions, plugin or theme names, or raw HTML. Linked URLs and
 WordPress endpoints are never contacted. A returned result uses one call.
-WordPress presence and HTTPS release proof share the same per-minute limits.
+WordPress presence, HTTPS release proof and header monitoring share the same per-minute limits.
+
+## Monitor one expected HTTPS header
+
+Call MCP tool `esc_header_monitor` or send the same JSON with your bearer key
+to `POST /v1/sites/https-header-monitor`.
+
+```json
+{
+  "domain": "edge-compliance-node.org",
+  "header": "x-content-type-options",
+  "expected": "nosniff"
+}
+```
+
+A matching, certificate-verified HTTP 200 response saves the original baseline
+for that key, hostname, header and expected value. Call again to retest. The
+first mismatch emits a `changed` receipt. Further mismatches emit no new
+event. A later match emits a `recovered` receipt that references the change.
+The original baseline and the latest receipt of each kind are retained.
+Save returned JSON if you need earlier events.
+
+Unavailable, invalid TLS and non-200 responses leave the confirmed state
+unchanged. Check the returned status before acting. EdgeScope's host is ready
+to try. Other hosts use the same DNS TXT authorization as HTTPS release proof.
+The check takes one public IPv4 view of the root response, with exact
+single-value matching. Retests are caller-triggered. A key can save 3, 25 or
+250 baselines on the free, Watchdog or SOC tier respectively.
 
 ## Deployment shape
 - FastAPI gateway (systemd user service) on the VPS, fronted by a Cloudflare Tunnel
