@@ -1,69 +1,62 @@
 {
- "name": "edgescope-ct-radar",
- "description": "Continuous Certificate Transparency monitoring. Detect new subdomains issued for your domain, expiring chains, forgotten staging/vpn/legacy hosts. Free tier: 30 calls/mo, 3 domains. MCP manifest for agent autodiscovery.",
- "server": {
-  "transport": "http",
-  "base_url": "https://edge-compliance-node.org",
-  "auth": {
-   "type": "bearer",
-   "key_env": "EDGESCOPE_API_KEY",
-   "free_key_signup": "https://edge-compliance-node.org/docs"
+  "name": "edgescope-ct-radar",
+  "description": "Certificate Transparency subdomain inventory and live TLS posture.",
+  "server": {
+    "transport": "streamable-http",
+    "base_url": "https://edge-compliance-node.org",
+    "auth": {
+      "type": "bearer",
+      "key_env": "EDGESCOPE_API_KEY",
+      "free_key_signup": "https://edge-compliance-node.org/docs"
+    },
+    "url": "https://edge-compliance-node.org/mcp"
+  },
+  "tools": [
+    {
+      "name": "esc_subdomains",
+      "description": "Subdomain inventory from CT logs",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      }
+    },
+    {
+      "name": "esc_tls",
+      "description": "Live TLS posture of a hostname",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      }
+    }
+  ],
+  "tiers": {
+    "free": {
+      "calls": 30,
+      "domains": 3
+    },
+    "watchdog": {
+      "price_eur": 29,
+      "calls": 1000,
+      "domains": 25
+    },
+    "soc": {
+      "price_eur": 99,
+      "calls": 5000,
+      "domains": 250
+    }
   }
- },
- "tools": [
-  {
-   "name": "edgescope_subdomains",
-   "method": "GET",
-   "path": "/v1/certs/{domain}/subdomains",
-   "params": {
-    "domain": "example.com"
-   },
-   "description": "Unique subdomains observed in CT logs, with issuer + expiry summary"
-  },
-  {
-   "name": "edgescope_new_since",
-   "method": "GET",
-   "path": "/v1/certs/{domain}/new-since/{iso_ts}",
-   "params": {
-    "domain": "example.com",
-    "iso_ts": "2026-01-01T00:00:00Z"
-   },
-   "description": "Delta \u2014 new subdomains issued since a given timestamp"
-  },
-  {
-   "name": "edgescope_tls_posture",
-   "method": "GET",
-   "path": "/v1/certs/{domain}/tls-posture",
-   "params": {
-    "domain": "example.com"
-   },
-   "description": "Live TLS posture + weak-signal flags"
-  },
-  {
-   "name": "edgescope_add_watch",
-   "method": "POST",
-   "path": "/v1/watches",
-   "params": {
-    "email": "you@x.com",
-    "domain": "example.com"
-   },
-   "description": "Add a domain to CT watchlist with baseline"
-  }
- ],
- "tiers": {
-  "free": {
-   "calls": 30,
-   "domains": 3
-  },
-  "watchdog": {
-   "price_eur": 29,
-   "calls": 1000,
-   "domains": 25
-  },
-  "soc": {
-   "price_eur": 99,
-   "calls": 5000,
-   "domains": 250
-  }
- }
 }

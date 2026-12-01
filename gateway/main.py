@@ -144,7 +144,7 @@ async def meter_mw(request, call_next):
     kr = getattr(request.state, "es_key", None)
     if kr is not None:
         incr(kr["key_hash"])
-        resp.headers["X-QuotaRemaining"] = str(max(0, remaining(kr["tier"], kr["key_hash"]) - 1))
+        resp.headers["X-QuotaRemaining"] = str(max(0, remaining(kr["tier"], kr["key_hash"])))
         resp.headers["X-ES-Tier"] = kr["tier"]
     return resp
 
@@ -170,26 +170,71 @@ def http_get(url, timeout=30):
     return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout).read()
 
 def ct_fetch(domain: str) -> list[dict]:
-    """Pull crt.sh entries. Raises RuntimeError with message if crt.sh is unhappy."""
+    return fetch_crt_sh(domain)
+
+def ct_timestamp(value):
+    if not isinstance(value, str):
+        return None
     try:
-        raw = http_get(f"https://crt.sh/?q=%.{domain}&output=json", timeout=60)
-        return json.loads(raw)
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"crt.sh HTTP {e.code} — try again in a minute")
-    except json.JSONDecodeError:
-        raise RuntimeError("crt.sh returned non-JSON (likely throttled)")
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        return None
+
 
 def summarize(domain: str) -> dict:
     entries = ct_fetch(domain)
-    subs = set()
-    for e in entries:
-        for nv in e.get("name_value", "").split("\n"):
-            nv = nv.strip().lower().lstrip("*.")
-            if nv.endswith(domain): subs.add(nv)
+    observations = {}
+    for entry in entries:
+        entry_time = ct_timestamp(entry.get("entry_timestamp"))
+        not_before = ct_timestamp(entry.get("not_before"))
+        names = entry.get("name_value")
+        if not isinstance(names, str):
+            continue
+        for raw_name in names.splitlines():
+            name = raw_name.strip().lower().removeprefix("*.").rstrip(".")
+            if not name.endswith("." + domain) or len(name) > 253:
+                continue
+            if not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in name.split(".")):
+                continue
+            previous_entry, previous_validity = observations.get(name, (None, None))
+            if entry_time is not None and (previous_entry is None or entry_time < previous_entry):
+                previous_entry = entry_time
+            if not_before is not None and (previous_validity is None or not_before < previous_validity):
+                previous_validity = not_before
+            observations[name] = (previous_entry, previous_validity)
+    names = sorted(observations)[:200]
+    subdomain_observations = []
+    for name in names:
+        observed, validity = observations[name]
+        subdomain_observations.append({
+            "subdomain": name,
+            "earliest_ct_entry_utc": observed.isoformat() if observed is not None else None,
+            "earliest_cert_not_before_utc": validity.isoformat() if validity is not None else None,
+        })
     return {
         "domain": domain, "total_certs": len(entries),
-        "unique_subdomains": len(subs), "subdomains": sorted(subs)[:200],
+        "unique_subdomains": len(observations), "subdomains": names,
+        "subdomain_observations": subdomain_observations,
+        "timestamp_source": "crt.sh results",
     }
+
+
+def record_local_discovery(domain, observations):
+    if not observations:
+        return observations
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    names = [entry["subdomain"] for entry in observations]
+    with _LOCK, conn() as c:
+        c.executemany("INSERT INTO cert_log(domain,subdomain,first_seen_utc,discovered_utc) "
+                      "SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM cert_log WHERE domain=? AND subdomain=?)",
+                      [(domain, name, now, now, domain, name) for name in names])
+        placeholders = ",".join("?" for _ in names)
+        rows = c.execute(f"SELECT subdomain, min(discovered_utc) AS discovered FROM cert_log "
+                         f"WHERE domain=? AND subdomain IN ({placeholders}) GROUP BY subdomain",
+                         (domain, *names)).fetchall()
+    discovered = {row["subdomain"]: row["discovered"] for row in rows}
+    return [{**entry, "first_discovered_by_edgescope_utc": discovered[entry["subdomain"]]} for entry in observations]
 
 def tls_info(domain: str) -> dict:
     try:
@@ -229,35 +274,15 @@ def health():
 @app.get("/v1/certs/{domain}/subdomains")
 async def certs_subdomains(request: Request, domain: str, limit: int = 100,
                             authpair: tuple = Depends(auth_dep)):
-    row, rem = authpair; request.state.es_key = row
-    domain = domain.lower().strip()
-    if not re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", domain):
-        raise HTTPException(400, detail={"error": "invalid_domain"})
-    lim = tier_limits(row)["domains"] * 8  # soft cap on subdomain list length
-    if row["tier"] == "free" and limit > 30: limit = 30
-    lim = min(lim, limit)
-    cached = conn().execute("SELECT result_json,audited_utc FROM audits WHERE domain=?", (domain,)).fetchone()
-    result = None
-    if cached:
-        age = (datetime.now(timezone.utc) -
-               datetime.fromisoformat(cached["audited_utc"])).total_seconds()/60
-        tfresh = tier_limits(row)["cron_hours"]*60
-        if age < max(tfresh, 30):
-            result = json.loads(cached["result_json"])
-    if result is None:
-        result = await run_async(summarize, domain)
-        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        with _LOCK, conn() as c:
-            c.execute("INSERT INTO audits(domain,result_json,audited_utc) VALUES(?,?,?) "
-                      "ON CONFLICT(domain) DO UPDATE SET result_json=excluded.result_json,audited_utc=excluded.audited_utc",
-                      (domain, json.dumps(result), now))
-        # also log into cert_log for delta tracking
-        for sd in result.get("subdomains", [])[:200]:
-            with _LOCK, conn() as c:
-                c.execute("INSERT INTO cert_log(domain,subdomain,first_seen_utc,discovered_utc) "
-                          "SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM cert_log WHERE domain=? AND subdomain=?)",
-                          (domain, sd, now, now, domain, sd))
-    return ok({**result, "subdomains": result.get("subdomains", [])[:lim]})
+    row, _ = authpair
+    request.state.es_key = row
+    try:
+        domain = domain_name(domain)
+    except ValueError:
+        raise HTTPException(400, detail={"error": "invalid_domain"}) from None
+    cap = min(tier_limits(row)["domains"] * 8, 30 if row["tier"] == "free" else 200)
+    result = await observe_inventory(domain, summarize, record_local_discovery, _ct_observations)
+    return ok(limit_inventory(result, max(0, min(cap, limit))))
 
 @app.get("/v1/certs/{domain}/new-since/{iso_ts}")
 async def certs_new_since(request: Request, domain: str, iso_ts: str,
@@ -266,28 +291,25 @@ async def certs_new_since(request: Request, domain: str, iso_ts: str,
     domain = domain.lower().strip()
     if not re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", domain):
         raise HTTPException(400, detail={"error": "invalid_domain"})
-    try:
-        since_dt = datetime.fromisoformat(iso_ts.replace("Z","+00:00"))
-    except Exception:
+    since = ct_timestamp(iso_ts)
+    if since is None:
         raise HTTPException(400, detail={"error": "bad_timestamp", "expected": "ISO 8601"})
-    data = await run_async(summarize, domain)
-    # find subs whose FIRST cert issuance appears after `since_dt` — approximate via cert_log first_seen_utc
-    hist = {r["subdomain"]: r["first_seen_utc"] for r in
-            conn().execute("SELECT subdomain,first_seen_utc FROM cert_log WHERE domain=?", (domain,)).fetchall()}
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    new_subs = []
-    for sd in data.get("subdomains", []):
-        fs = hist.get(sd)
-        if fs is None:
-            with _LOCK, conn() as c:
-                c.execute("INSERT INTO cert_log(domain,subdomain,first_seen_utc,discovered_utc) VALUES(?,?,?,?)",
-                          (domain, sd, now, now))
-            new_subs.append(sd)
-        elif fs > iso_ts:
-            new_subs.append(sd)
-    return ok({"domain": domain, "since": iso_ts,
-               "new_subdomains": new_subs, "count": len(new_subs),
-               "note": "first call establishes baseline; subsequent calls show true deltas"})
+    result = await run_async(summarize, domain)
+    observations = record_local_discovery(domain, result["subdomain_observations"])
+    new_observations = []
+    unknown_count = 0
+    for observation in observations:
+        earliest = ct_timestamp(observation["earliest_ct_entry_utc"])
+        if earliest is None:
+            unknown_count += 1
+        elif earliest > since:
+            new_observations.append(observation)
+    return ok({"domain": domain, "since": iso_ts, "since_utc": since.isoformat(),
+               "new_subdomains": [item["subdomain"] for item in new_observations], "count": len(new_observations),
+               "new_subdomain_observations": new_observations, "evaluated_subdomains": len(observations),
+               "unknown_timestamp_count": unknown_count, "truncated": result["unique_subdomains"] > len(observations),
+               "timestamp_source": result["timestamp_source"],
+               "note": "Compared the earliest dated CT entries in the returned crt.sh results. Undated names cannot be classified."})
 
 @app.get("/v1/certs/{domain}/tls-posture")
 async def tls_posture(request: Request, domain: str, authpair: tuple = Depends(auth_dep)):
@@ -480,22 +502,13 @@ def home(): return (STATIC / "es_home.html").read_text()
 def docs(): return (STATIC / "es_docs.html").read_text()
 
 
-@app.get("/.well-known/mcp-manifest.json")
-def mcp_manifest():
-    return JSONResponse(content=json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text()))
 
 # ---- MCP streamable-HTTP transport (/mcp and /v1/mcp) ----
-import sys as _sys, ast
+import sys as _sys
 _sys.path.insert(0, "/home/hermes/apps/_shared")
-from mcp_transport import build_mcp_router, _proxy
-import urllib.request as _uq
+from mcp_transport import build_mcp_router, _proxy, format_tool_path
 
-def _mcp_selfkey():
-    req = _uq.Request("http://127.0.0.1:8804/keys/self-serve",
-        data=b'{"email":"mcp-proxy@internal"}', headers={"Content-Type":"application/json"}, method="POST")
-    return json.loads(_uq.urlopen(req, timeout=60).read())["data"]["api_key"]
 
-_MCP_PROXY_KEY = {"k": 'es_XIKk2tcb23HTLpb3bcHnv4ehR0Ua6Gte'}
 _MCP_PORT = 8804
 _MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.1.0', 'Certificate-Transparency radar: subdomains, TLS posture, deltas.')
 
@@ -506,35 +519,23 @@ _MCP_TOOL_TABLE = [
      "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
 ]
 
-def _mcp_handler(tool, args):
+def _mcp_handler(tool, args, caller_key):
     props = (tool.get("schema") or {}).get("properties", {})
     filled = {k: v for k, v in args.items()}
     for k, spec_ in props.items():
         if k not in filled and isinstance(spec_, dict) and "default" in spec_:
             filled[k] = spec_["default"]
-    class _D(dict):
-        def __missing__(self,k): return ""
-    A=_D(filled)
-    path = tool["path"].format_map(A)
-    token = _MCP_PROXY_KEY["k"]
-    payload = None
-    if tool["method"] == "POST" and tool["body"]:
-        payload = _smartparse({k: (v.format_map(_D(filled)) if isinstance(v, str) else v)
-                               for k, v in tool["body"].items()})
-    out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=token, payload=payload)
+    path = format_tool_path(tool["path"], filled)
+    out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=caller_key)
     return out.get("data", out) if isinstance(out, dict) else out
 
 _build_tools = [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"],
-                 "handler": (lambda a, t=t: _mcp_handler(t, a))} for t in _MCP_TOOL_TABLE]
-app.include_router(build_mcp_router(_MCP_NAME, _MCP_VER, _MCP_DESC, _MCP_PORT, _build_tools))
+                 "caller_bound": True, "handler": (lambda arguments, caller_key, t=t: _mcp_handler(t, arguments, caller_key))} for t in _MCP_TOOL_TABLE]
+app.include_router(build_mcp_router(
+    _MCP_NAME, _MCP_VER, _MCP_DESC, _MCP_PORT, _build_tools,
+    manifest=json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text()),
+))
 
-def _smartparse(d):
-    out={}
-    for k,v in d.items():
-        if isinstance(v,str):
-            try: out[k]=ast.literal_eval(v)
-            except Exception: out[k]=v
-        else: out[k]=v
 
 # ---- ownership proof files (Grok/Glama, static per Atlas) ----
 _GLAMA_JSON = '{"$schema":"https://glama.ai/mcp/schemas/connector.json","claim":"glama_claim_Q6AAcY25nPulVnvCOiu3KagUTXl2RU4E"}'
@@ -550,6 +551,23 @@ def _registry_auth():
 # ---- SEO: sitemap.xml + robots.txt (shared module) ----
 import sys as _sse
 _sse.path.insert(0, "/home/hermes/apps/_shared")
-from seo import mount_seo_routes as _msr, audit_pages as _audp
-_SEO_INFO = _msr(app, 'edgescope')
+from _shared_mirror.edge_tools import EDGE_PAGE, fetch_crt_sh, limit_inventory, observe_inventory
+from _shared_mirror.public_utility import Observations, domain_name, mount_public_utilities
+
+_ct_observations = Observations(capacity=64, parallel=3)
+
+
+async def _public_subdomains(domain, body):
+    result = await observe_inventory(domain, summarize, record_local_discovery, _ct_observations)
+    return limit_inventory(result, 30)
+
+
+_public_paths = mount_public_utilities(
+    app, origin="https://edge-compliance-node.org", brand="EdgeScope",
+    contact="support@edge-compliance-node.org", static=STATIC,
+    pages={"/subdomain-finder": {**EDGE_PAGE, "read": _public_subdomains}},
+)
+
+from _shared_mirror.seo import mount_seo_routes as _msr, audit_pages as _audp
+_SEO_INFO = _msr(app, 'edgescope', extra_paths=_public_paths)
 
