@@ -226,8 +226,10 @@ def summarize(domain: str) -> dict:
 def _summarize_crt_live(domain):
     days, limited = fetch_crt_live(domain)
     result = _summarize_entries(domain, [{"name_value": name} for name in days], "crt.live")
+    if limited and not result["subdomains"]:
+        raise CTProviderError("sample_no_matching_names")
     result["subdomain_observations"] = [
-        {**entry, "earliest_ct_entry_date": days[entry["subdomain"]]}
+        {**entry, "earliest_ct_entry_date": days.get(entry["subdomain"])}
         for entry in result["subdomain_observations"]
     ]
     return {**result, "total_certs": None, "coverage": "ct_name_index_page",
@@ -255,8 +257,8 @@ def summarize_inventory(domain: str, *, public=False) -> dict:
             secondary = _summarize_crt_live(domain)
             if secondary["subdomains"]:
                 return secondary
-        except CTProviderError:
-            pass
+        except CTProviderError as fallback:
+            raise CTProviderError("no_matching_names", fallback_reason=str(fallback), fallback_source="crt.live") from None
     return primary
 
 

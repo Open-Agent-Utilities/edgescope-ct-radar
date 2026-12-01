@@ -62,3 +62,7 @@ matching names on the returned page. `provider_sample_limited` signals
 more names may be available. The upstream index may still be backfilling
 older observations. The new-since endpoint continues to use crt.sh.
 See the [crt.live API reference](https://crt.live/about).
+The public fallback omits wildcard patterns from hostname dates. A failed
+lookup after an empty primary response reports unknown. In inventory results,
+`display_truncated` describes the result cap and `truncated` also includes
+partial provider coverage.

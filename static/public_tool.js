@@ -81,7 +81,7 @@
       ? "Certificate Transparency data is temporarily unavailable."
       : `${data.subdomain_observations.length} shown · ${data.unique_subdomains} names in the provider response`,
     "note"));
-    if (data.truncated) output.append(node("p", `The result is capped at ${data.limit} names. Export includes the displayed sample.`, "note"));
+    if (data.display_truncated ?? data.truncated) output.append(node("p", `The result is capped at ${data.limit} names. Export includes the displayed sample.`, "note"));
     if (data.coverage === "unexpired_certificate_page") {
       output.append(node("p", "Cert Spotter returned one page of unexpired certificates. The certificate validity start is available when published. CT log-entry times are unknown in this source.", "note"));
       if (data.provider_sample_limited) {

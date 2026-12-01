@@ -109,8 +109,8 @@ def fetch_crt_live(domain):
         name = entry.get("name") if isinstance(entry, dict) else None
         if not isinstance(name, str) or "\n" in name or "\r" in name:
             continue
-        name = name.strip().lower().removeprefix("*.").rstrip(".")
-        if not name.endswith("." + domain):
+        name = name.strip().lower().rstrip(".")
+        if name.startswith("*.") or not name.endswith("." + domain):
             continue
         try:
             value = entry.get("first_seen")
@@ -146,9 +146,11 @@ async def observe_inventory(domain, summarize, record, observations):
 
 def limit_inventory(result, limit):
     kept = result["subdomains"][:limit]
+    display_limited = result["unique_subdomains"] is not None and result["unique_subdomains"] > len(kept)
     return {**result, "limit": limit, "subdomains": kept,
             "subdomain_observations": result["subdomain_observations"][:limit],
-            "truncated": result["unique_subdomains"] is not None and result["unique_subdomains"] > len(kept)}
+            "display_truncated": display_limited,
+            "truncated": display_limited or result.get("provider_sample_limited", False)}
 
 
 EDGE_PAGE = {
