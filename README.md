@@ -66,12 +66,13 @@ HTTPS homepage from a public IPv4 edge and samples up to 128 KiB of HTML.
 copies of the REST discovery relation count as one type. Other types are
 the generator declaration and same-origin assets under conventional WordPress
 directories. A lone clue, conflicting evidence, redirect or incomplete sample
-is `inconclusive`. A complete sample with no evidence is `not_detected` for
-that response. Headless or customized installations can hide these clues.
+is `inconclusive`. A complete, nonempty HTML sample with no WordPress evidence
+is `not_detected` for that response. Headless or customized installations can hide these clues.
 
 The timestamped receipt cites signal categories and their source. It contains
 no WordPress versions, plugin or theme names, or raw HTML. Linked URLs and
 WordPress endpoints are never contacted. A returned result uses one call.
+WordPress presence and HTTPS release proof share the same per-minute limits.
 
 ## Deployment shape
 - FastAPI gateway (systemd user service) on the VPS, fronted by a Cloudflare Tunnel

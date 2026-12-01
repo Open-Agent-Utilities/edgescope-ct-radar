@@ -21,14 +21,18 @@ class SocketFixture:
         return BytesIO(self.value)
 
 
-def read(body, *, headers="", status=200, declared=None):
+def read(body, *, headers="", status=200, declared=None, domain=DOMAIN):
     if declared is None:
         declared = len(body)
     wire = (f"HTTP/1.1 {status} Fixture\r\nContent-Type: text/html; charset=utf-8\r\n"
             f"Content-Length: {declared}\r\n{headers}\r\n").encode() + body
+    return read_wire(wire, domain)
+
+
+def read_wire(wire, domain=DOMAIN):
     with HTTPResponse(SocketFixture(wire)) as response:
         response.begin()
-        return read_homepage(response, DOMAIN)
+        return read_homepage(response, domain)
 
 
 class WordpressPresenceTests(TestCase):
@@ -77,6 +81,30 @@ class WordpressPresenceTests(TestCase):
         limited = read(GENERATOR + REST_HTML + b" " * LIMIT)
         self.assertEqual(limited["reason"], "sample_limit")
         self.assertFalse(limited["sample"]["complete"])
+
+    def test_unframed_and_truncated_chunked_responses_are_inconclusive(self):
+        prefix = b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
+        close_delimited = read_wire(prefix+b"Connection: close\r\n\r\n<p>Sample starts")
+        self.assertEqual(close_delimited["reason"], "incomplete_html")
+        self.assertFalse(close_delimited["sample"]["complete"])
+        header = prefix+b"Transfer-Encoding: chunked\r\n\r\n"
+        self.assertEqual(read_wire(header+b"15\r\n<p>short")["reason"], "incomplete_html")
+        body = GENERATOR + REST_HTML
+        framed = header+f"{len(body):x}\r\n".encode()+body+b"\r\n0\r\n\r\n"
+        self.assertEqual(read_wire(framed)["verdict"], "detected")
+
+    def test_body_base_controls_relative_clues(self):
+        result = read(GENERATOR+b'<body><base href="https://cdn.example.org/">'+ASSET)
+        self.assertEqual(result["reason"], "single_signal_type")
+        self.assertEqual([row["signal"] for row in result["evidence"]], ["wordpress_generator"])
+
+    def test_html_script_self_closing_syntax_does_not_expose_text(self):
+        decoy = b"<script src=/fixture />" + GENERATOR + REST_HTML + b"</script>"
+        self.assertEqual(read(decoy)["verdict"], "not_detected")
+
+    def test_internationalized_discovery_host_is_normalized(self):
+        href = '<link rel="https://api.w.org/" href="https://bücher.example.org/wp-json/">'.encode()
+        self.assertEqual(read(GENERATOR+href, domain="xn--bcher-kva.example.org")["verdict"], "detected")
 
     def test_assets_and_discovery_can_corroborate_without_generator(self):
         value = read(ASSET, headers=REST_HEADER)

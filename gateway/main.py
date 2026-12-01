@@ -555,7 +555,7 @@ from _shared_mirror import release_proof, wordpress_presence
 
 
 _MCP_PORT = 8804
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.3.0', 'Certificate Transparency inventory, live TLS posture, HTTPS release proof and WordPress presence.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.3.0', 'Certificate Transparency inventory, live TLS posture, HTTPS release proof and owner-authorized WordPress presence.')
 
 _MCP_TOOL_TABLE = [
     {"name": 'esc_subdomains', "description": 'Subdomain inventory from CT logs', "method": 'GET', "path": '/v1/certs/{domain}/subdomains',

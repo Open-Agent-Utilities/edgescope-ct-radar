@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from html.parser import HTMLParser
+from http.client import IncompleteRead
 import re
 from urllib.parse import urljoin, urlsplit
 
@@ -38,8 +39,9 @@ def _reference(value, base):
 
 def _same_origin(url, domain):
     try:
-        return url.scheme == "https" and url.hostname == domain and url.port in (None, 443)
-    except ValueError:
+        name = url.hostname.encode("idna").decode("ascii").lower()
+        return url.scheme == "https" and name == domain and url.port in (None, 443)
+    except (ValueError, UnicodeError):
         return False
 
 
@@ -68,8 +70,9 @@ def _header_links(values):
 
 
 class Homepage(HTMLParser):
-    def __init__(self):
+    def __init__(self, *, html_mode):
         super().__init__(convert_charrefs=True)
+        self.html_mode = html_mode
         self.in_head = True
         self.inert = []
         self.base = None
@@ -88,10 +91,10 @@ class Homepage(HTMLParser):
         fields = {}
         for name, value in attrs:
             fields.setdefault(name, value or "")
+        if tag == "base" and self.base is None and "href" in fields:
+            self.base = fields["href"]
         if self.in_head:
-            if tag == "base" and self.base is None and "href" in fields:
-                self.base = fields["href"]
-            elif tag == "meta" and fields.get("name", "").lower() == "generator":
+            if tag == "meta" and fields.get("name", "").lower() == "generator":
                 generator = fields.get("content", "").strip()
                 if WP_GENERATOR.fullmatch(generator):
                     self.generators.add("WordPress")
@@ -106,6 +109,12 @@ class Homepage(HTMLParser):
         if tag in INERT:
             self.inert.append(tag)
 
+    def handle_startendtag(self, tag, attrs):
+        if self.html_mode and tag in INERT:
+            self.handle_starttag(tag, attrs)
+        else:
+            super().handle_startendtag(tag, attrs)
+
     def handle_endtag(self, tag):
         if self.inert:
             if self.inert[-1] == tag and tag != "plaintext":
@@ -114,8 +123,8 @@ class Homepage(HTMLParser):
             self.in_head = False
 
 
-def _signals(domain, html, headers):
-    parser = Homepage()
+def _signals(domain, html, headers, *, html_mode):
+    parser = Homepage(html_mode=html_mode)
     # The markers are ASCII. Also recognize BOM-marked UTF-16 HTML.
     encoding = "utf-16" if html.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
     parser.feed(html.decode(encoding, errors="replace"))
@@ -165,13 +174,21 @@ def read_homepage(response, domain):
     if any(value.strip().lower() not in ("", "identity") for value in response.headers.get_all("Content-Encoding", [])):
         return {**result, "reason": "unsupported_content_encoding"}
 
-    html = response.read(LIMIT + 1)
+    try:
+        html = response.read(LIMIT + 1)
+    except IncompleteRead:
+        return {**result, "reason": "incomplete_html"}
     truncated = len(html) > LIMIT
-    complete = not truncated and response.length in (None, 0)
+    transfer = response.headers.get_all("Transfer-Encoding", [])
+    chunked = response.chunked and len(transfer) == 1
+    content_length = not transfer and response.length == 0 and len(response.headers.get_all("Content-Length", [])) == 1
+    complete = not truncated and (chunked or content_length)
     sample = {"bytes": min(len(html), LIMIT), "limit_bytes": LIMIT, "complete": complete}
     if not html.strip():
         return {**result, "sample": sample, "reason": "empty_html"}
-    evidence, families, external = _signals(domain, html[:LIMIT], response.headers.get_all("Link", []))
+    evidence, families, external = _signals(
+        domain, html[:LIMIT], response.headers.get_all("Link", []), html_mode=media_type == "text/html",
+    )
     result.update(evidence=evidence, sample=sample)
     if families and (external or any(item["signal"] == "other_generator" for item in evidence)):
         return {**result, "reason": "conflicting_signals"}
