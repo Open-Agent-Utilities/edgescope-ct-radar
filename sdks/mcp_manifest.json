@@ -182,6 +182,10 @@
           "domain": {
             "type": "string",
             "maxLength": 232
+          },
+          "forget": {
+            "type": "boolean",
+            "description": "Remove your saved reachability history for this hostname."
           }
         }
       }

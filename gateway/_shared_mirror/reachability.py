@@ -1,6 +1,7 @@
 """One authorized HTTPS reachability observation and its incident timeline."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timezone
 import json
@@ -12,7 +13,10 @@ from . import release_proof
 DESCRIPTION = "Check reachability of an authorized HTTPS hostname, identify the failing stage, and link a recovery to an earlier failure."
 SCHEMA = {
     "type": "object", "required": ["domain"], "additionalProperties": False,
-    "properties": {"domain": {"type": "string", "maxLength": 253 - len(release_proof.PROOF_PREFIX)}},
+    "properties": {
+        "domain": {"type": "string", "maxLength": 253 - len(release_proof.PROOF_PREFIX)},
+        "forget": {"type": "boolean", "description": "Remove your saved reachability history for this hostname."},
+    },
 }
 
 CREATE_TABLE = """
@@ -22,60 +26,67 @@ CREATE TABLE IF NOT EXISTS reachability_incidents(
     PRIMARY KEY(key_hash, domain))
 """
 
+MAX_ADDRESSES = 4
 FAILURE_STAGES = {
     "tcp_unavailable": "tcp",
     "certificate_verification_failed": "tls",
     "tls_handshake_unavailable": "tls",
     "http_response_unavailable": "http",
 }
+TIMEOUT_STAGES = {"tcp_timeout": "tcp", "tls_timeout": "tls", "http_timeout": "http"}
 
 
 class InactiveKey(Exception):
     """The authenticated key was revoked before the state update."""
 
 
-def _address(domain):
+def _addresses(domain):
     ipv4_status, ipv4 = release_proof.dns_lookup(domain, "A")
-    address = next((address for _, value in ipv4 if (address := release_proof._public_ipv4(value))), None)
-    if address:
-        return address, "ipv4", None
     if ipv4_status == "nxdomain":
-        return None, None, "dns_name_unresolved"
-
+        return [], True, "dns_name_unresolved"
     ipv6_status, ipv6 = release_proof.dns_lookup(domain, "AAAA")
-    address = next((address for _, value in ipv6 if (address := release_proof._public_ipv6(value))), None)
-    if address:
-        return address, "ipv6", None
-    if "unavailable" in (ipv4_status, ipv6_status):
-        return None, None, "dns_resolver_unavailable"
+    v4 = dict.fromkeys(address for _, value in ipv4 if (address := release_proof._public_ipv4(value)))
+    v6 = dict.fromkeys(address for _, value in ipv6 if (address := release_proof._public_ipv6(value)))
+    addresses = []
+    ipv4_pool, ipv6_pool = iter(v4), iter(v6)
+    for _ in range(MAX_ADDRESSES):
+        for family, pool in (("ipv4", ipv4_pool), ("ipv6", ipv6_pool)):
+            address = next(pool, None)
+            if address:
+                addresses.append((address, family))
+            if len(addresses) == MAX_ADDRESSES:
+                break
+        if len(addresses) == MAX_ADDRESSES:
+            break
+    complete = ipv4_status == ipv6_status == "answered" and len(v4) + len(v6) <= MAX_ADDRESSES
+    if addresses:
+        return addresses, complete, None
+    if "resolution_failed" in (ipv4_status, ipv6_status):
+        return [], False, "dns_resolution_failed"
+    if not complete:
+        return [], False, "dns_resolver_unavailable"
     if ipv4 or ipv6:
-        return None, None, "dns_addresses_excluded"
-    return None, None, "dns_no_address"
+        return [], False, "dns_addresses_excluded"
+    return [], True, "dns_no_address"
 
 
-def _http_status(response, _domain):
-    return response.status
+def _http_details(response, _domain):
+    mitigated = any(value.strip().lower() == "challenge" for value in response.headers.get_all("cf-mitigated", []))
+    return response.status, mitigated
 
 
-def _sample(domain, key_hash):
-    authorization = release_proof.authorize_host(domain, key_hash)
-    base = {"authorization": authorization, "address_family": None, "tls": None, "http_status": None}
-    if authorization["status"] != "verified":
-        return {**base, "status": "authorization_required" if authorization["status"] == "required" else "unknown",
-                "stage": "authorization", "reason": authorization.get("reason")}
-
-    address, family, reason = _address(domain)
-    if not address:
-        confirmed = reason in {"dns_name_unresolved", "dns_no_address"}
-        return {**base, "status": "failed" if confirmed else "unknown", "stage": "dns", "reason": reason}
-
-    tls, code, reason = release_proof.https_observation(
-        domain, address, read_response=_http_status, diagnose=True,
+def _attempt(domain, address, family):
+    tls, response, reason = release_proof.https_observation(
+        domain, address, read_response=_http_details, diagnose=True,
     )
-    base.update(address_family=family, tls=tls, http_status=code)
+    code, challenge = response if response is not None else (None, False)
+    base = {"address_family": family, "tls": tls, "http_status": code}
     if reason:
         stage = FAILURE_STAGES.get(reason)
-        return {**base, "status": "failed" if stage else "unknown", "stage": stage or "probe", "reason": reason}
+        return {**base, "status": "failed" if stage else "unknown",
+                "stage": stage or TIMEOUT_STAGES.get(reason, "probe"), "reason": reason}
+    if challenge:
+        return {**base, "status": "unknown", "stage": "http", "reason": "http_challenge"}
     if 200 <= code < 300:
         return {**base, "status": "reachable", "stage": None, "reason": None}
     if 300 <= code < 400:
@@ -85,6 +96,33 @@ def _sample(domain, key_hash):
     if 500 <= code < 600:
         return {**base, "status": "failed", "stage": "http", "reason": "http_server_error"}
     return {**base, "status": "unknown", "stage": "http", "reason": "unexpected_http_status"}
+
+
+def _sample(domain, key_hash):
+    authorization = release_proof.authorize_host(domain, key_hash)
+    base = {"authorization": authorization, "address_family": None, "tls": None, "http_status": None,
+            "address_coverage": None, "attempts": []}
+    if authorization["status"] != "verified":
+        return {**base, "status": "authorization_required" if authorization["status"] == "required" else "unknown",
+                "stage": "authorization", "reason": authorization.get("reason")}
+
+    addresses, complete, reason = _addresses(domain)
+    base["address_coverage"] = "complete" if complete else "partial"
+    if not addresses:
+        return {**base, "status": "failed" if complete else "unknown", "stage": "dns", "reason": reason}
+
+    with ThreadPoolExecutor(max_workers=MAX_ADDRESSES) as pool:
+        futures = [pool.submit(_attempt, domain, address, family) for address, family in addresses]
+        results = [future.result() for future in futures]
+    base["attempts"] = [{key: value for key, value in item.items() if key != "tls"} for item in results]
+    statuses = {item["status"] for item in results}
+    selected = next((item for item in results if item["status"] == "reachable"), results[0])
+    if len(statuses) > 1:
+        return {**base, **selected, "status": "partial" if "reachable" in statuses else "unknown",
+                "stage": None, "reason": "mixed_address_results"}
+    if not complete and selected["status"] == "failed":
+        return {**base, **selected, "status": "unknown", "reason": "address_sample_incomplete"}
+    return {**base, **selected}
 
 
 def observe(domain, key_hash):
@@ -101,7 +139,22 @@ def _attach(result, failure, recovery):
 def _event(kind, sample):
     return {"id": uuid4().hex, "type": kind, "observed_utc": sample["observed_utc"],
             "stage": sample["stage"], "reason": sample["reason"],
-            "address_family": sample["address_family"], "http_status": sample["http_status"]}
+            "address_family": sample["address_family"], "http_status": sample["http_status"],
+            "address_coverage": sample["address_coverage"], "attempts": sample["attempts"]}
+
+
+def _require_active(db, key_hash):
+    active = db.execute("SELECT active FROM api_keys WHERE key_hash=?", (key_hash,)).fetchone()
+    if not active or not active["active"]:
+        raise InactiveKey
+
+
+def forget(connect, key_hash, domain):
+    with closing(connect()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        _require_active(db, key_hash)
+        db.execute("DELETE FROM reachability_incidents WHERE key_hash=? AND domain=?", (key_hash, domain))
+    return {"domain": domain, "status": "forgotten"}
 
 
 def record(connect, key_hash, host_limit, domain, sample):
@@ -115,9 +168,7 @@ def record(connect, key_hash, host_limit, domain, sample):
     scope = (key_hash, domain)
     with closing(connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        active = db.execute("SELECT active FROM api_keys WHERE key_hash=?", (key_hash,)).fetchone()
-        if not active or not active["active"]:
-            raise InactiveKey
+        _require_active(db, key_hash)
         row = db.execute(
             "SELECT observed_utc,failure_json,recovery_json FROM reachability_incidents "
             "WHERE key_hash=? AND domain=?", scope,
@@ -127,7 +178,7 @@ def record(connect, key_hash, host_limit, domain, sample):
         if row:
             result["tracking"] = "tracked"
             _attach(result, failure, recovery)
-        if sample["status"] not in {"reachable", "failed"}:
+        if sample["address_coverage"] != "complete" or sample["status"] not in {"reachable", "failed"}:
             return result
         observed_utc = sample["observed_utc"]
         if row and observed_utc <= row["observed_utc"]:

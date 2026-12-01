@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import errno
+from types import SimpleNamespace
 from pathlib import Path
 import sqlite3
 import ssl
@@ -19,16 +20,18 @@ VERIFIED = {"status": "verified", "expires_utc": "2099-12-01T10:00:00+00:00"}
 def sample(seconds, status="reachable", *, stage=None, reason=None, http=200, authorization="verified"):
     return {"observed_utc": f"2026-12-01T10:00:{seconds:02d}.000001+00:00",
             "authorization": {"status": authorization}, "tls": VERIFIED, "address_family": "ipv4",
-            "http_status": http, "status": status, "stage": stage, "reason": reason}
+            "http_status": http, "status": status, "stage": stage, "reason": reason,
+            "address_coverage": "complete", "attempts": []}
 
 
-def sample_https(code=None, reason=None, *, tls=VERIFIED):
-    address = ("8.8.8.8", "ipv4", None)
-    with patch.object(reachability, "_address", return_value=address), patch.object(
-        release_proof, "https_observation", return_value=(tls, code, reason)
+def sample_https(code=None, reason=None, *, tls=VERIFIED, challenge=False):
+    addresses = ([("8.8.8.8", "ipv4")], True, None)
+    response = (code, challenge) if code is not None else None
+    with patch.object(reachability, "_addresses", return_value=addresses), patch.object(
+        release_proof, "https_observation", return_value=(tls, response, reason)
     ) as https:
         result = reachability.observe(HOST, "key")
-        https.assert_called_once_with(HOST, "8.8.8.8", read_response=reachability._http_status, diagnose=True)
+        https.assert_called_once_with(HOST, "8.8.8.8", read_response=reachability._http_details, diagnose=True)
         return result
 
 
@@ -38,6 +41,7 @@ class DiagnosticTests(TestCase):
             ([("nxdomain", [])], "dns_name_unresolved", "failed"),
             ([("answered", []), ("answered", [])], "dns_no_address", "failed"),
             ([("unavailable", []), ("answered", [])], "dns_resolver_unavailable", "unknown"),
+            ([("resolution_failed", []), ("answered", [])], "dns_resolution_failed", "unknown"),
             ([("answered", [(HOST,"10.0.0.1")]), ("answered", [])], "dns_addresses_excluded", "unknown"),
         ):
             with self.subTest(reason=reason), patch.object(release_proof, "dns_lookup", side_effect=answers), patch.object(
@@ -50,7 +54,7 @@ class DiagnosticTests(TestCase):
     def test_public_ipv6_fallback(self):
         ipv6 = "2606:4700::1111"
         with patch.object(release_proof, "dns_lookup", side_effect=[("answered",[]),("answered",[(HOST,ipv6)])]):
-            self.assertEqual(reachability._address(HOST), (ipv6,"ipv6",None))
+            self.assertEqual(reachability._addresses(HOST), ([(ipv6,"ipv6")],True,None))
 
     def test_ownership_precedes_address_lookup(self):
         with patch.object(release_proof, "dns_lookup", return_value=("answered",[])) as dns:
@@ -65,20 +69,47 @@ class DiagnosticTests(TestCase):
             (None,"certificate_verification_failed","failed","tls"),
             (None,"tls_handshake_unavailable","failed","tls"),
             (None,"http_response_unavailable","failed","http"), (None,"probe_network_unavailable","unknown","probe"),
+            (None,"tcp_timeout","unknown","tcp"),
         ):
             with self.subTest(code=code, reason=reason):
                 result=sample_https(code, reason)
                 self.assertEqual((result["status"],result["stage"]), (status,stage))
+
+    def test_dual_stack_disagreement_does_not_open_an_incident(self):
+        ipv6 = "2606:4700::1111"
+        with patch.object(release_proof, "dns_lookup", side_effect=[("answered",[(HOST,"8.8.8.8")]),("answered",[(HOST,ipv6)])]), patch.object(
+            release_proof,"https_observation",side_effect=lambda domain,address,**_:
+                (VERIFIED,(200,False),None) if address==ipv6 else (None,None,"tcp_unavailable")
+        ):
+            result=reachability.observe(HOST,"key")
+        self.assertEqual(result["status"],"partial")
+        self.assertEqual({row["status"] for row in result["attempts"]},{"reachable","failed"})
+
+    def test_unattempted_addresses_prevent_definite_failure(self):
+        records=[(HOST,f"8.8.8.{i}") for i in range(1,7)]
+        with patch.object(release_proof,"dns_lookup",side_effect=[("answered",records),("answered",[])]), patch.object(
+            release_proof,"https_observation",return_value=(None,None,"tcp_unavailable")
+        ) as https:
+            result=reachability.observe(HOST,"key")
+        self.assertEqual((result["status"],result["address_coverage"]),("unknown","partial"))
+        self.assertEqual(https.call_count,4)
+
+    def test_challenge_and_path_failures_are_uncertain(self):
+        challenge = SimpleNamespace(status=503, headers=MagicMock())
+        challenge.headers.get_all.return_value=["challenge"]
+        self.assertEqual(reachability._http_details(challenge,HOST),(503,True))
+        self.assertEqual(sample_https(503,challenge=True)["reason"],"http_challenge")
+        self.assertEqual(sample_https(reason="network_path_unreachable")["status"],"unknown")
 
     def test_network_and_tls_diagnostic_preserve_legacy_errors(self):
         with patch.object(release_proof.socket, "create_connection", side_effect=ConnectionRefusedError):
             self.assertEqual(release_proof.https_observation(HOST,"8.8.8.8")[2],"tls_unavailable")
             self.assertEqual(release_proof.https_observation(HOST,"8.8.8.8",diagnose=True)[2],"tcp_unavailable")
         with patch.object(release_proof.socket, "create_connection", side_effect=OSError(errno.ENETUNREACH,"fixture")):
-            self.assertEqual(release_proof.https_observation(HOST,"8.8.8.8",diagnose=True)[2],"probe_network_unavailable")
+            self.assertEqual(release_proof.https_observation(HOST,"8.8.8.8",diagnose=True)[2],"network_path_unreachable")
         stream=MagicMock()
         stream.__enter__.return_value=stream
-        stream.do_handshake.side_effect=ssl.SSLError("fixture")
+        stream.do_handshake.side_effect=ssl.SSLError(ssl.SSL_ERROR_SSL,"fixture")
         with patch.object(release_proof.socket,"create_connection"), patch.object(release_proof.ssl,"create_default_context") as context:
             context.return_value.wrap_socket.return_value=stream
             self.assertEqual(release_proof.https_observation(HOST,"8.8.8.8",diagnose=True)[2],"tls_handshake_unavailable")
@@ -129,6 +160,20 @@ class TimelineTests(TestCase):
         self.assertEqual(stale["tracking"],"stale_observation")
         self.assertFalse(stale["incident_open"])
         self.assertIsNone(stale["event"])
+
+    def test_partial_coverage_cannot_close_a_saved_incident(self):
+        failure=self.retest(sample(1,"failed"))
+        partial=self.retest({**sample(2),"address_coverage":"partial"})
+        self.assertEqual(partial["latest_failure"],failure["event"])
+        self.assertTrue(partial["incident_open"])
+        self.assertIsNone(partial["event"])
+
+    def test_forget_releases_only_the_callers_history(self):
+        self.retest(sample(1,"failed"))
+        other=self.retest(sample(1,"failed"),actor="b")
+        self.assertEqual(reachability.forget(self.connect,"a",HOST)["status"],"forgotten")
+        self.assertIsNone(self.retest(sample(2))["latest_failure"])
+        self.assertEqual(self.retest(sample(2),actor="b")["latest_failure"],other["event"])
 
     def test_scope_revocation_and_limit(self):
         self.retest(sample(1,"failed"))

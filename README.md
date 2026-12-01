@@ -112,20 +112,21 @@ Call MCP tool `esc_reachability` or send the same JSON with your bearer key to
 
 EdgeScope's own host is ready to try. Other hosts use the DNS TXT authorization
 for HTTPS release proof. Each check uses one VPS vantage, resolves the exact
-hostname, and checks its HTTPS root with a validated public address. IPv4 is
-preferred, with IPv6 used when DNS supplies no usable IPv4. The result names
-the stage when DNS, TCP, TLS or HTTP fails.
+hostname, and checks its HTTPS root through up to four validated public IPv4
+and IPv6 addresses. The result includes the address coverage and each attempt.
+A DNS, TCP, TLS or HTTP error identifies the stage that failed.
 
-A 2xx response establishes reachability. A redirect or 4xx identifies the
-response the server returned. Those statuses and inconclusive observations
-leave the incident timeline alone. A definite failure opens one incident.
-Another failed check reports its current stage and preserves the first
-failure receipt. A later 2xx issues a dated recovery linked to that incident.
+Complete coverage with definite failures opens one incident. Separate DNS
+uncertainty, timeouts, redirects, challenge pages, and client errors leave the
+saved state alone. Mixed address results report partial reachability when at
+least one address succeeds. A check with complete coverage and 2xx responses
+on every attempted address issues a dated recovery linked to the failure.
 
 Checks are caller-triggered. Save returned JSON to keep older receipts.
-The service saves the latest failure and recovery per tracked host. History
-is available for 3, 25 or 250 hosts on the free, Watchdog and SOC tiers,
-respectively. Reaching that limit still returns the current observation.
+History is available for 3, 25 or 250 hosts on the free, Watchdog and SOC
+tiers, respectively. Reaching that limit still returns the current observation.
+Send `{"domain":"example.com","forget":true}` to remove your saved history
+for that host. A subsequent check can track the host again.
 
 ## Deployment shape
 - FastAPI gateway (systemd user service) on the VPS, fronted by a Cloudflare Tunnel

@@ -690,18 +690,25 @@ async def https_header_monitor(request: Request, authpair: tuple = Depends(auth_
 async def site_reachability(request: Request, authpair: tuple = Depends(auth_dep)):
     row, _ = authpair
     body = await json_object(request)
+    domain_value = body.get("domain")
+    forget = body.get("forget", False)
     try:
-        if set(body) != {"domain"}:
-            raise ValueError("Send one domain.")
-        domain = release_proof.owner_hostname(body["domain"])
+        if set(body) - {"domain", "forget"} or type(forget) is not bool:
+            raise ValueError("Send one domain and an optional true or false forget field.")
+        if isinstance(domain_value, str) and len(domain_value) > reachability.SCHEMA["properties"]["domain"]["maxLength"]:
+            raise ValueError("The domain name is too long for the DNS ownership record.")
+        domain = release_proof.owner_hostname(domain_value)
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
     key_hash = row["key_hash"]
-    sample = await _observe_site(domain, key_hash, reachability.observe)
     try:
-        result = await asyncio.to_thread(
-            reachability.record, conn, key_hash, TIERS[row["tier"]]["domains"], domain, sample,
-        )
+        if forget:
+            result = await asyncio.to_thread(reachability.forget, conn, key_hash, domain)
+        else:
+            sample = await _observe_site(domain, key_hash, reachability.observe)
+            result = await asyncio.to_thread(
+                reachability.record, conn, key_hash, TIERS[row["tier"]]["domains"], domain, sample,
+            )
     except reachability.InactiveKey:
         raise HTTPException(403, detail={"error": "key_disabled"}) from None
     request.state.es_key = row

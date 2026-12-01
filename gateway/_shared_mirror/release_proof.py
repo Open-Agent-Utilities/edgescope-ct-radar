@@ -12,7 +12,7 @@ import re
 import socket
 import ssl
 import subprocess
-from threading import Timer
+from threading import Event, Timer
 from urllib.parse import urlencode
 
 from .public_utility import domain_name, utc_now
@@ -106,7 +106,10 @@ def dns_lookup(name, kind):
         response = json.loads(result.stdout)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return "unavailable", []
-    if not isinstance(response, dict) or response.get("TC") is True or response.get("Status") not in (0, 3):
+    if not isinstance(response, dict) or response.get("TC") is True:
+        return "unavailable", []
+    status = response.get("Status")
+    if type(status) is not int or not 0 <= status <= 4095:
         return "unavailable", []
     questions = response.get("Question")
     if not isinstance(questions, list) or len(questions) != 1 or not isinstance(questions[0], dict):
@@ -115,8 +118,10 @@ def dns_lookup(name, kind):
     question_name = question.get("name")
     if not isinstance(question_name, str) or question_name.rstrip(".").lower() != name or question.get("type") != record_type:
         return "unavailable", []
-    if response["Status"] == 3:
+    if status == 3:
         return "nxdomain", []
+    if status != 0:
+        return "resolution_failed", []
     answer = response.get("Answer", [])
     if not isinstance(answer, list):
         return "unavailable", []
@@ -135,7 +140,7 @@ def dns_lookup(name, kind):
 
 def dns_answers(name, kind):
     status, records = dns_lookup(name, kind)
-    return None if status == "unavailable" else records
+    return records if status in {"answered", "nxdomain"} else None
 
 
 def authorize_host(domain, key_hash):
@@ -196,7 +201,8 @@ def public_address(domain, *, allow_ipv6=False):
     return None, "no_public_address" if allow_ipv6 else "no_public_ipv4"
 
 
-def _abort(stream):
+def _abort(stream, expired):
+    expired.set()
     try:
         stream.shutdown(socket.SHUT_RDWR)
     except OSError:
@@ -214,7 +220,8 @@ def _release_response(response, _domain):
 
 _LOCAL_CONNECTIVITY_ERRORS = {
     errno.EACCES, errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT, errno.ENETDOWN,
-    errno.ENETUNREACH, errno.EHOSTUNREACH, errno.EPERM,
+    errno.EPERM, errno.ENOBUFS,
+    errno.ENOMEM, errno.EMFILE, errno.ENFILE,
 }
 
 
@@ -224,13 +231,14 @@ def https_observation(domain, address, *, read_response=_release_response, diagn
     # credentials or caller-supplied path and headers.
     tls = {"status": "unknown"}
     phase = "local"
+    expired = Event()
     try:
         context = ssl.create_default_context()
         phase = "tcp"
         with socket.create_connection((address, 443), timeout=3) as raw:
             phase = "tls"
             with context.wrap_socket(raw, server_hostname=domain, do_handshake_on_connect=False) as stream:
-                deadline = Timer(5, _abort, args=(stream,))
+                deadline = Timer(5, _abort, args=(stream, expired))
                 deadline.daemon = True
                 deadline.start()
                 try:
@@ -255,10 +263,18 @@ def https_observation(domain, address, *, read_response=_release_response, diagn
     except (OSError, HTTPException, ValueError, KeyError) as error:
         if not diagnose:
             return tls, None, "https_response_unavailable" if tls["status"] == "verified" else "tls_unavailable"
+        if expired.is_set():
+            return tls, None, phase + "_timeout"
         if phase == "local" or isinstance(error, (ValueError, KeyError)):
             return tls, None, "probe_unavailable"
-        if getattr(error, "errno", None) in _LOCAL_CONNECTIVITY_ERRORS:
-            return tls, None, "probe_network_unavailable"
+        # OpenSSL error numbers are not operating system errno values.
+        if isinstance(error, OSError) and not isinstance(error, ssl.SSLError):
+            if error.errno in _LOCAL_CONNECTIVITY_ERRORS:
+                return tls, None, "probe_network_unavailable"
+            if error.errno in {errno.ENETUNREACH, errno.EHOSTUNREACH}:
+                return tls, None, "network_path_unreachable"
+            if isinstance(error, TimeoutError):
+                return tls, None, phase + "_timeout"
         return tls, None, {"tcp": "tcp_unavailable", "tls": "tls_handshake_unavailable",
                            "http": "http_response_unavailable"}[phase]
 
