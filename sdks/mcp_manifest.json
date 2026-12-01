@@ -1,6 +1,6 @@
 {
   "name": "edgescope-ct-radar",
-  "description": "Certificate Transparency inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring and reachability.",
+  "description": "Certificate Transparency inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring, reachability and domain lookalikes.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://edge-compliance-node.org",
@@ -186,6 +186,28 @@
           "forget": {
             "type": "boolean",
             "description": "Remove your saved reachability history for this hostname."
+          }
+        }
+      }
+    },
+    {
+      "name": "esc_domain_lookalike",
+      "description": "Compare one supplied hostname with an owner-verified registrable domain and explain supported lookalike signals.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "reference",
+          "candidate"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "reference": {
+            "type": "string",
+            "maxLength": 232
+          },
+          "candidate": {
+            "type": "string",
+            "maxLength": 254
           }
         }
       }

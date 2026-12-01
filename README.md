@@ -72,7 +72,7 @@ is `not_detected` for that response. Headless or customized installations can hi
 The timestamped receipt cites signal categories and their source. It contains
 no WordPress versions, plugin or theme names, or raw HTML. Linked URLs and
 WordPress endpoints are never contacted. A returned result uses one call.
-WordPress presence, HTTPS release proof, header monitoring and reachability share the same per-minute limits.
+WordPress presence, HTTPS release proof, header monitoring, reachability and lookalike checks share the same per-minute limits.
 
 ## Monitor one expected HTTPS header
 
@@ -127,6 +127,36 @@ History is available for 3, 25 or 250 hosts on the free, Watchdog and SOC
 tiers, respectively. Reaching that limit still returns the current observation.
 Send `{"domain":"example.com","forget":true}` to remove your saved history
 for that host. A subsequent check can track the host again.
+
+## Compare a supplied lookalike hostname
+
+Call MCP tool `esc_domain_lookalike` or send the same JSON with your bearer
+key to `POST /v1/domains/lookalike`.
+
+```json
+{
+  "reference": "edge-compliance-node.org",
+  "candidate": "edge-complaince-node.org"
+}
+```
+
+Verify the exact registrable reference through the EdgeScope DNS TXT
+challenge. EdgeScope's own host is ready to try. The candidate is evaluated
+locally. Responses use canonical ASCII hostnames and distinguish
+`same_domain`, `within_reference`, `similar`, and `no_signal`.
+
+A separate hostname can have the same registrable label under a different
+suffix, a matching Unicode confusable skeleton, a hyphenation change, an
+adjacent transposition or a single character edit. Typo and bare subdomain
+label signals apply to reference labels of at least five characters.
+A reference domain embedded in another hostname's subdomains is also
+reported. Signals describe the supplied names and their structure.
+A DNS subdomain relationship alone leaves ownership and affiliation open.
+
+The gateway uses `idna` for nontransitional IDNA, the system `libpsl` snapshot
+including private suffixes for boundaries, and a data-only copy of Unicode
+16.0.0 confusable mappings distributed with the Unicode License. Signal
+results are scoped to those sources. Each returned result uses one call.
 
 ## Deployment shape
 - FastAPI gateway (systemd user service) on the VPS, fronted by a Cloudflare Tunnel

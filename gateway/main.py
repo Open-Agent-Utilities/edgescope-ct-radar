@@ -555,11 +555,11 @@ def docs(): return (STATIC / "es_docs.html").read_text()
 import sys as _sys
 _sys.path.insert(0, "/home/hermes/apps/_shared")
 from mcp_transport import build_mcp_router, _proxy, format_tool_path
-from _shared_mirror import release_proof, wordpress_presence
+from _shared_mirror import domain_lookalike, release_proof, wordpress_presence
 
 
 _MCP_PORT = 8804
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.5.0', 'Certificate Transparency inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring and reachability.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.6.0', 'Certificate Transparency inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring, reachability and domain lookalikes.')
 
 _MCP_TOOL_TABLE = [
     {"name": 'esc_subdomains', "description": 'Subdomain inventory from CT logs', "method": 'GET', "path": '/v1/certs/{domain}/subdomains',
@@ -574,6 +574,8 @@ _MCP_TOOL_TABLE = [
      "path": "/v1/sites/https-header-monitor", "schema": header_monitor.SCHEMA, "body": True},
     {"name": "esc_reachability", "description": reachability.DESCRIPTION, "method": "POST",
      "path": "/v1/sites/reachability", "schema": reachability.SCHEMA, "body": True},
+    {"name": "esc_domain_lookalike", "description": domain_lookalike.DESCRIPTION, "method": "POST",
+     "path": "/v1/domains/lookalike", "schema": domain_lookalike.SCHEMA, "body": True},
 ]
 
 def _mcp_handler(tool, args, caller_key):
@@ -711,6 +713,24 @@ async def site_reachability(request: Request, authpair: tuple = Depends(auth_dep
             )
     except reachability.InactiveKey:
         raise HTTPException(403, detail={"error": "key_disabled"}) from None
+    request.state.es_key = row
+    return ok(result)
+
+
+@app.post("/v1/domains/lookalike", description=domain_lookalike.DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": domain_lookalike.SCHEMA}}}})
+async def domain_lookalike_check(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    body = await json_object(request, max_bytes=4096)
+    try:
+        reference, candidate, candidate_domain = domain_lookalike.request_values(body)
+        authorization = await _observe_site(reference, row["key_hash"], domain_lookalike.authorize)
+        result = domain_lookalike.compare(reference, candidate, candidate_domain, authorization)
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    except domain_lookalike.ComparisonUnavailable as error:
+        raise HTTPException(503, detail=str(error)) from None
     request.state.es_key = row
     return ok(result)
 

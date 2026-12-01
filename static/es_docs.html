@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head>
 <link rel="canonical" href="https://edge-compliance-node.org/docs">
-<meta name="description" content="EdgeScope API and MCP tools for subdomain inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring and reachability"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="EdgeScope API and MCP tools for subdomain inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring, reachability and domain lookalikes"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>EdgeScope API Documentation</title>
 <style>
 body{font:15px/1.65 -apple-system,BlinkMacSystemFont,sans-serif;color:#12202b;background:#f4fcfc;max-width:860px;margin:0 auto;padding:24px}
@@ -10,7 +10,7 @@ a{color:#0ea5a5;text-decoration:none}
 h1{margin:30px 0 8px;font-size:26px}h2{margin:26px 0 8px;font-size:20px}
 code{background:#dcf0f0;padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}
 pre code{background:none;padding:0}
-#release-proof pre,#wordpress-presence pre,#header-monitor pre,#reachability pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#release-proof pre,#wordpress-presence pre,#header-monitor pre,#reachability pre,#domain-lookalike pre{white-space:pre-wrap;overflow-wrap:anywhere}
 pre{background:#082025;color:#cdf3f3;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
 .note{background:#fef9c3;border-left:3px solid #eab308;padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0;font-size:14px}
 input{padding:10px;border:1px solid #cbd5e1;border-radius:6px;width:55%}
@@ -84,6 +84,15 @@ b.disabled=false;b.textContent='Get my key';}
 <p>Check one authorized host from the EdgeScope VPS. The result reports the failure stage and the outcomes from up to four public IPv4 and IPv6 addresses. Other hosts use the same DNS TXT authorization as HTTPS release proof.</p>
 <p>A complete check with definite failures opens one incident. Repeat the request to retest. Successful 2xx responses across the complete address check issue a dated recovery linked to that failure. Partial and inconclusive results preserve the timeline. Use <code>"forget": true</code> to remove your saved history for the host.</p>
 </section>
+<section id="domain-lookalike" tabindex="-1"><h2>Domain lookalike comparison</h2>
+<p>Call <code>esc_domain_lookalike</code> over MCP or send the same JSON with your EdgeScope key to <code>POST /v1/domains/lookalike</code>.</p>
+<pre><code>{
+  "reference": "edge-compliance-node.org",
+  "candidate": "edge-complaince-node.org"
+}</code></pre>
+<p>Use an owner-verified registrable domain as the reference. EdgeScope's own domain is ready to try. Only the reference uses DNS authorization. Candidate comparison happens locally.</p>
+<p>The result shows the canonical hostnames and cites specific evidence, such as a typo, a visually confusable label or a reference embedded in another domain's subdomains. A similarity signal describes the spelling and structure of the supplied names.</p>
+</section>
 <h2>Auth</h2>
 <pre>Authorization: Bearer es_YOUR_KEY</pre>
 <p>Headers: <code>X-QuotaRemaining</code>, <code>X-ES-Tier</code>.</p>
@@ -101,7 +110,7 @@ curl -H "Authorization: Bearer es_KEY" \
 <tr><td>SOC</td><td>5,000</td><td>250</td><td>5 min</td></tr></table>
 
 <!-- public-tools-start -->
-<section><h2>Public tools</h2><ul><li><a href="/subdomain-finder">Subdomain finder</a></li></ul><p>Agent example: call <code>esc_subdomains</code> with <code>{"domain":"example.com"}</code>. REST: <code>GET /v1/certs/example.com/subdomains</code> with your API key. Use <code>status</code>, <code>truncated</code> and each observation’s separate timestamps. To verify a site deploy, use <a href="#release-proof">HTTPS release proof</a>. See <a href="#wordpress-presence">WordPress presence</a> for a check backed by homepage signals. Use the <a href="#header-monitor">HTTPS header monitor</a> to retest against a saved baseline. Use <a href="#reachability">HTTPS reachability</a> to diagnose an outage and verify recovery.</p></section>
+<section><h2>Public tools</h2><ul><li><a href="/subdomain-finder">Subdomain finder</a></li></ul><p>Agent example: call <code>esc_subdomains</code> with <code>{"domain":"example.com"}</code>. REST: <code>GET /v1/certs/example.com/subdomains</code> with your API key. Use <code>status</code>, <code>truncated</code> and each observation’s separate timestamps. To verify a site deploy, use <a href="#release-proof">HTTPS release proof</a>. See <a href="#wordpress-presence">WordPress presence</a> for a check backed by homepage signals. Use the <a href="#header-monitor">HTTPS header monitor</a> to retest against a saved baseline. Use <a href="#reachability">HTTPS reachability</a> to diagnose an outage and verify recovery. Use the <a href="#domain-lookalike">domain lookalike comparison</a> to review a supplied hostname.</p></section>
 <!-- public-tools-end -->
 </main>
 <footer>EdgeScope · Open Agents · support@edge-compliance-node.org</footer>
