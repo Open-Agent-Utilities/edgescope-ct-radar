@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import json
 from uuid import uuid4
 
-from . import release_proof
+from . import network_context, release_proof
 
 
 DESCRIPTION = "Check reachability of an authorized HTTPS hostname, identify the failing stage, and link a recovery to an earlier failure."
@@ -16,6 +16,7 @@ SCHEMA = {
     "properties": {
         "domain": {"type": "string", "maxLength": 253 - len(release_proof.PROOF_PREFIX)},
         "forget": {"type": "boolean", "description": "Remove your saved reachability history for this hostname."},
+        "previous_network": network_context.BASELINE_SCHEMA,
     },
 }
 
@@ -101,7 +102,8 @@ def _attempt(domain, address, family):
 def _sample(domain, key_hash):
     authorization = release_proof.authorize_host(domain, key_hash)
     base = {"authorization": authorization, "address_family": None, "tls": None, "http_status": None,
-            "address_coverage": None, "attempts": []}
+            "address_coverage": None, "attempts": [],
+            "network": network_context.observation(domain, [], "not_observed")}
     if authorization["status"] != "verified":
         return {**base, "status": "authorization_required" if authorization["status"] == "required" else "unknown",
                 "stage": "authorization", "reason": authorization.get("reason")}
@@ -114,6 +116,17 @@ def _sample(domain, key_hash):
     with ThreadPoolExecutor(max_workers=MAX_ADDRESSES) as pool:
         futures = [pool.submit(_attempt, domain, address, family) for address, family in addresses]
         results = [future.result() for future in futures]
+        responding = [address for (address, _), result in zip(addresses, results)
+                      if result["http_status"] is not None]
+        lookups = [pool.submit(network_context.lookup, address) for address in responding]
+        routes = [route for lookup in lookups if (route := lookup.result()) is not None]
+    reasons = []
+    if not complete or len(responding) != len(addresses):
+        reasons.append("response_coverage_incomplete")
+    if len(routes) != len(responding):
+        reasons.append("provider_unavailable")
+    network_status = ("partial" if reasons else "complete") if routes else "unknown"
+    base["network"] = network_context.observation(domain, routes, network_status, reasons=reasons)
     base["attempts"] = [{key: value for key, value in item.items() if key != "tls"} for item in results]
     statuses = {item["status"] for item in results}
     selected = next((item for item in results if item["status"] == "reachable"), results[0])

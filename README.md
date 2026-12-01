@@ -232,3 +232,11 @@ The response reports added and removed references, with per-capture coverage
 and unconfirmed changes when a truncated or incomplete capture prevents a
 definitive comparison. Changes describe the supplied static captures.
 The tool makes no network requests and compares reference presence only.
+
+### Network evidence in reachability receipts
+
+Authorized reachability reports include a `network` object with the RIPEstat
+prefix and announcing ASNs for sampled HTTPS responders. Pass that object
+as `previous_network` to compare two complete observations for the same
+host. Provider failures or incomplete response coverage leave the comparison
+unknown. The existing incident timeline and host authorization still apply.

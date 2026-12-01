@@ -1,6 +1,6 @@
 {
   "name": "edgescope-ct-radar",
-  "description": "Certificate Transparency inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring, reachability, domain lookalikes, and homepage script inventory and comparison.",
+  "description": "Certificate Transparency inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring, reachability with network evidence, domain lookalikes, and homepage script inventory and comparison.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://edge-compliance-node.org",
@@ -186,6 +186,65 @@
           "forget": {
             "type": "boolean",
             "description": "Remove your saved reachability history for this hostname."
+          },
+          "previous_network": {
+            "type": "object",
+            "required": [
+              "domain",
+              "status",
+              "routes",
+              "source",
+              "observed_utc"
+            ],
+            "properties": {
+              "domain": {
+                "type": "string",
+                "maxLength": 253
+              },
+              "source": {
+                "const": "RIPEstat RIS"
+              },
+              "status": {
+                "enum": [
+                  "complete",
+                  "partial",
+                  "unknown",
+                  "not_observed"
+                ]
+              },
+              "routes": {
+                "type": "array",
+                "maxItems": 4,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "prefix",
+                    "asns"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "prefix": {
+                      "type": "string",
+                      "maxLength": 49
+                    },
+                    "asns": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 16,
+                      "items": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 4294967295
+                      }
+                    }
+                  }
+                }
+              },
+              "observed_utc": {
+                "type": "string",
+                "maxLength": 40
+              }
+            }
           }
         }
       }

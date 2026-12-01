@@ -29,7 +29,7 @@ def sample_https(code=None, reason=None, *, tls=VERIFIED, challenge=False):
     response = (code, challenge) if code is not None else None
     with patch.object(reachability, "_addresses", return_value=addresses), patch.object(
         release_proof, "https_observation", return_value=(tls, response, reason)
-    ) as https:
+    ) as https, patch.object(reachability.network_context, "lookup", return_value=None):
         result = reachability.observe(HOST, "key")
         https.assert_called_once_with(HOST, "8.8.8.8", read_response=reachability._http_details, diagnose=True)
         return result

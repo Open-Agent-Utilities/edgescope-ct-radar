@@ -28,7 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, HTMLResponse, JSONResponse, RedirectResponse, PlainTextResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
-from _shared_mirror import header_monitor, reachability
+from _shared_mirror import header_monitor, network_context, reachability
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 DB_PATH = os.environ.get("ES_DB_PATH", str(BASE_DIR / "data" / "edgescope.db"))
@@ -561,7 +561,7 @@ domain_lookalike.prepare()
 
 
 _MCP_PORT = 8804
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.7.0', 'Certificate Transparency inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring, reachability, domain lookalikes, and homepage script inventory and comparison.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.8.0', 'Certificate Transparency inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring, reachability with network evidence, domain lookalikes, and homepage script inventory and comparison.')
 
 from _shared_mirror import script_compare, script_inventory
 
@@ -699,15 +699,18 @@ async def https_header_monitor(request: Request, authpair: tuple = Depends(auth_
               "application/json": {"schema": reachability.SCHEMA}}}})
 async def site_reachability(request: Request, authpair: tuple = Depends(auth_dep)):
     row, _ = authpair
-    body = await json_object(request)
+    body = await json_object(request, max_bytes=8192)
     domain_value = body.get("domain")
     forget = body.get("forget", False)
     try:
-        if set(body) - {"domain", "forget"} or type(forget) is not bool:
-            raise ValueError("Send one domain and an optional true or false forget field.")
+        if set(body) - {"domain", "forget", "previous_network"} or type(forget) is not bool:
+            raise ValueError("Send one domain and optionally a previous network receipt or forget.")
+        if forget and "previous_network" in body:
+            raise ValueError("Send forget separately from a network receipt.")
         if isinstance(domain_value, str) and len(domain_value) > reachability.SCHEMA["properties"]["domain"]["maxLength"]:
             raise ValueError("The domain name is too long for the DNS ownership record.")
         domain = release_proof.owner_hostname(domain_value)
+        prior_network = network_context.previous(domain, body["previous_network"]) if "previous_network" in body else None
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
     key_hash = row["key_hash"]
@@ -719,6 +722,7 @@ async def site_reachability(request: Request, authpair: tuple = Depends(auth_dep
             result = await asyncio.to_thread(
                 reachability.record, conn, key_hash, TIERS[row["tier"]]["domains"], domain, sample,
             )
+            result["network_change"] = network_context.change(prior_network, sample["network"])
     except reachability.InactiveKey:
         raise HTTPException(403, detail={"error": "key_disabled"}) from None
     request.state.es_key = row
