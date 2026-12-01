@@ -1,0 +1,258 @@
+"""One owner-authorized live HTTPS observation and deterministic release receipt."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from http.client import HTTPException, HTTPResponse
+import hashlib
+import hmac
+import ipaddress
+import json
+import re
+import socket
+import ssl
+import subprocess
+from threading import Timer
+from urllib.parse import urlencode
+
+from .public_utility import domain_name, utc_now
+
+
+DEMO_HOST = "edge-compliance-node.org"
+PROOF_PREFIX = "_open-agents-release."
+PROOF_DAYS = 30
+PROOF_VALUE = re.compile(r'"oa-release-v1=([0-9]{1,7})\.([0-9a-f]{64})"')
+REVISION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,127}")
+HEADER_VALUE = re.compile(r"[\x20-\x7e]{1,512}")
+HEADERS = (
+    "cache-control", "content-security-policy", "permissions-policy",
+    "referrer-policy", "strict-transport-security", "x-content-type-options",
+    "x-frame-options", "x-release-revision",
+)
+
+DESCRIPTION = "Verify HTTPS, certificate validity and expected response headers on an authorized host. Returns a dated release receipt."
+SCHEMA = {
+    "type": "object",
+    "required": ["domain"],
+    "additionalProperties": False,
+    "properties": {
+        "domain": {"type": "string", "maxLength": 253 - len(PROOF_PREFIX)},
+        "release_ref": {"type": "string", "maxLength": 128, "description": "Caller-supplied commit or deployment identifier."},
+        "expected_status": {"type": "integer", "minimum": 200, "maximum": 599, "default": 200},
+        "minimum_certificate_days": {"type": "integer", "minimum": 0, "maximum": 90, "default": 0},
+        "expected_headers": {
+            "type": "object", "additionalProperties": False, "maxProperties": 5,
+            "properties": {header: {"type": "string", "maxLength": 512} for header in HEADERS},
+        },
+    },
+}
+
+
+def request_values(body):
+    if set(body) - SCHEMA["properties"].keys():
+        raise ValueError("Send only fields listed in the tool schema.")
+    domain = domain_name(body.get("domain"))
+    if len(PROOF_PREFIX + domain) > 253:
+        raise ValueError("This host name is too long for the DNS ownership record.")
+    release_ref = body.get("release_ref")
+    if "release_ref" in body and (not isinstance(release_ref, str) or not REVISION.fullmatch(release_ref)):
+        raise ValueError("Use a commit or deployment identifier of 1–128 characters for release_ref.")
+    status = body.get("expected_status", 200)
+    if type(status) is not int or not 200 <= status <= 599:
+        raise ValueError("Expected HTTP status must be an integer from 200 to 599.")
+    days = body.get("minimum_certificate_days", 0)
+    if type(days) is not int or not 0 <= days <= 90:
+        raise ValueError("Minimum certificate days must be an integer from 0 to 90.")
+    headers = body.get("expected_headers", {})
+    if not isinstance(headers, dict) or len(headers) > 5:
+        raise ValueError("Send up to five expected response headers.")
+    if any(name not in HEADERS or not isinstance(value, str) or not HEADER_VALUE.fullmatch(value)
+           or not value.strip() for name, value in headers.items()):
+        raise ValueError("Use a supported lower-case header and a printable value of up to 512 characters.")
+    return domain, release_ref, status, days, {key: value.strip() for key, value in headers.items()}
+
+
+def _token(key_hash, domain, expires_day):
+    context = f"open-agents-release-v1\0{domain}\0{expires_day}".encode("ascii")
+    return "oa-release-v1=" + str(expires_day) + "." + hmac.new(
+        bytes.fromhex(key_hash), context, hashlib.sha256,
+    ).hexdigest()
+
+
+def _challenge(key_hash, domain, today):
+    expiry = today + PROOF_DAYS
+    return {"record": PROOF_PREFIX + domain, "type": "TXT", "value": _token(key_hash, domain, expiry),
+            "expires_utc": datetime.fromtimestamp(expiry * 86400, timezone.utc).isoformat()}
+
+
+def dns_answers(name, kind):
+    record_type = {"A": 1, "TXT": 16}[kind]
+    query = urlencode({"name": name, "type": kind})
+    # DNS consent is read over verified HTTPS. The resolver is fixed and its
+    # address is pinned, so neither the environment nor a redirect can reroute it.
+    command = ["/usr/bin/curl", "-q", "--noproxy", "*", "--proto", "=https",
+               "--resolve", "cloudflare-dns.com:443:1.1.1.1", "--connect-timeout", "2",
+               "--max-time", "4", "--max-filesize", "65536", "--fail", "--silent",
+               "--header", "Accept: application/dns-json", "https://cloudflare-dns.com/dns-query?" + query]
+    try:
+        result = subprocess.run(command, capture_output=True, timeout=5, check=False)
+        if result.returncode or len(result.stdout) > 65536:
+            return None
+        response = json.loads(result.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    if not isinstance(response, dict) or response.get("TC") is True or response.get("Status") not in (0, 3):
+        return None
+    questions = response.get("Question")
+    if not isinstance(questions, list) or len(questions) != 1 or not isinstance(questions[0], dict):
+        return None
+    question = questions[0]
+    question_name = question.get("name")
+    if not isinstance(question_name, str) or question_name.rstrip(".").lower() != name or question.get("type") != record_type:
+        return None
+    if response["Status"] == 3:
+        return []
+    answer = response.get("Answer", [])
+    if not isinstance(answer, list):
+        return None
+    records = []
+    for item in answer:
+        if not isinstance(item, dict):
+            return None
+        if item.get("type") != record_type:
+            continue
+        owner, value = item.get("name"), item.get("data")
+        if not isinstance(owner, str) or not isinstance(value, str):
+            return None
+        records.append((owner.rstrip(".").lower(), value))
+    return records
+
+
+def _authorization(domain, key_hash):
+    if domain == DEMO_HOST:
+        return {"status": "verified", "method": "operator_authorized"}
+    answers = dns_answers(PROOF_PREFIX + domain, "TXT")
+    if answers is None:
+        return {"status": "unknown", "reason": "ownership_dns_unavailable"}
+    today = int(datetime.now(timezone.utc).timestamp()) // 86400
+    for owner, value in answers:
+        match = PROOF_VALUE.fullmatch(value)
+        if owner != PROOF_PREFIX + domain or not match:
+            continue
+        expiry = int(match[1])
+        if today < expiry <= today + PROOF_DAYS and hmac.compare_digest(
+            value[1:-1], _token(key_hash, domain, expiry),
+        ):
+            return {"status": "verified", "method": "dns_txt",
+                    "expires_utc": datetime.fromtimestamp(expiry * 86400, timezone.utc).isoformat()}
+    return {"status": "required", "challenge": _challenge(key_hash, domain, today)}
+
+
+def _public_ipv4(value):
+    try:
+        address = ipaddress.IPv4Address(value)
+    except ValueError:
+        return None
+    return str(address) if address.is_global and not (address.is_multicast or address.is_reserved) else None
+
+
+def public_address(domain):
+    answers = dns_answers(domain, "A")
+    if answers is None:
+        return None, "address_dns_unavailable"
+    # A recursive ANSWER can include the A target of the requested alias.
+    address = next((address for _, value in answers if (address := _public_ipv4(value))), None)
+    return (address, None) if address else (None, "no_public_ipv4")
+
+
+def _abort(stream):
+    try:
+        stream.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+
+
+def https_observation(domain, address):
+    # SNI and certificate verification use the authorized name. The socket
+    # only receives the resolved literal, and the request has no redirects,
+    # credentials or caller-supplied path and headers.
+    tls = {"status": "unknown"}
+    try:
+        context = ssl.create_default_context()
+        with socket.create_connection((address, 443), timeout=3) as raw:
+            with context.wrap_socket(raw, server_hostname=domain) as stream:
+                public_certificate = stream.getpeercert()
+                valid_until = datetime.fromtimestamp(ssl.cert_time_to_seconds(public_certificate["notAfter"]), timezone.utc)
+                tls = {"status": "verified", "protocol": stream.version(), "expires_utc": valid_until.isoformat(),
+                       "leaf_sha256": hashlib.sha256(stream.getpeercert(binary_form=True)).hexdigest()}
+                deadline = Timer(5, _abort, args=(stream,))
+                deadline.daemon = True
+                deadline.start()
+                try:
+                    request = (f"GET / HTTP/1.1\r\nHost: {domain}\r\n"
+                               "Accept: text/html,*/*;q=0.1\r\n"
+                               "User-Agent: EdgeScope-ReleaseProof/1.0\r\nConnection: close\r\n\r\n")
+                    stream.sendall(request.encode("ascii"))
+                    with HTTPResponse(stream, method="GET") as response:
+                        response.begin()
+                        headers = {}
+                        for header, value in response.getheaders():
+                            header = header.lower()
+                            if header in HEADERS:
+                                headers.setdefault(header, []).append(value.strip(" \t"))
+                        return tls, {"status": response.status, "headers": headers}, None
+                finally:
+                    deadline.cancel()
+    except ssl.SSLCertVerificationError as error:
+        return {"status": "invalid", "reason": "certificate_verification_failed",
+                "verify_code": error.verify_code}, None, "certificate_verification_failed"
+    except (OSError, HTTPException, ValueError, KeyError):
+        return tls, None, "https_response_unavailable" if tls["status"] == "verified" else "tls_unavailable"
+
+
+def observe(domain, key_hash):
+    scope = _authorization(domain, key_hash)
+    base = {"authorization": scope, "tls": None, "http": None}
+    if scope["status"] != "verified":
+        return {**base, "observed_utc": utc_now()}
+    address, reason = public_address(domain)
+    if not address:
+        return {**base, "reason": reason, "observed_utc": utc_now()}
+    tls, http, reason = https_observation(domain, address)
+    return {**base, "tls": tls, "http": http, "reason": reason, "observed_utc": utc_now()}
+
+
+def receipt(domain, release_ref, status, days, expected_headers, observation):
+    authorization = observation["authorization"]
+    tls = observation["tls"]
+    http = observation["http"]
+    expiry_check = None
+    header_checks = None
+    http_check = None
+    if authorization["status"] == "required":
+        outcome = "authorization_required"
+    elif tls and tls["status"] == "invalid":
+        outcome = "fail"
+    elif http is None:
+        outcome = "unknown"
+    else:
+        expiry = datetime.fromisoformat(tls["expires_utc"])
+        checked_at = datetime.fromisoformat(observation["observed_utc"])
+        expiry_check = expiry >= checked_at + timedelta(days=days)
+        http_check = http["status"] == status
+        header_checks = {}
+        for header, wanted in expected_headers.items():
+            values = http["headers"].get(header, [])
+            state = "match" if values == [wanted] else ("different" if values else "missing")
+            header_checks[header] = {"status": state, "expected": wanted,
+                                     "observed": [value[:512] for value in values[:3]],
+                                     "truncated": len(values) > 3 or any(len(value) > 512 for value in values)}
+        outcome = "pass" if expiry_check and http_check and all(
+            item["status"] == "match" for item in header_checks.values()
+        ) else "fail"
+    return {"domain": domain, "release_ref": release_ref, "observed_utc": observation["observed_utc"],
+            "request": {"method": "GET", "path": "/", "port": 443},
+            "status": outcome, "reason": observation.get("reason"),
+            "authorization": authorization, "tls": tls,
+            "certificate_check": {"minimum_days": days, "matched": expiry_check},
+            "http": {"status": http["status"] if http else None, "expected_status": status, "matched": http_check},
+            "headers": header_checks}

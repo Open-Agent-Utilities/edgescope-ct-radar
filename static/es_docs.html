@@ -1,14 +1,16 @@
 <!DOCTYPE html>
 <html lang="en"><head>
 <link rel="canonical" href="https://edge-compliance-node.org/docs">
-<meta name="description" content="CT radar endpoints: subdomains, TLS posture, deltas, watches"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="EdgeScope API and MCP tools for subdomain inventory, TLS posture and HTTPS release proof"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>EdgeScope API Documentation</title>
 <style>
 body{font:15px/1.65 -apple-system,BlinkMacSystemFont,sans-serif;color:#12202b;background:#f4fcfc;max-width:860px;margin:0 auto;padding:24px}
 header{border-bottom:1px solid #d6eaea;padding:14px 0;display:flex;justify-content:space-between}
 a{color:#0ea5a5;text-decoration:none}
 h1{margin:30px 0 8px;font-size:26px}h2{margin:26px 0 8px;font-size:20px}
-code{background:#dcf0f0;padding:2px 5px;border-radius:4px}
+code{background:#dcf0f0;padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre code{background:none;padding:0}
+#release-proof pre{white-space:pre-wrap;overflow-wrap:anywhere}
 pre{background:#082025;color:#cdf3f3;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
 .note{background:#fef9c3;border-left:3px solid #eab308;padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0;font-size:14px}
 input{padding:10px;border:1px solid #cbd5e1;border-radius:6px;width:55%}
@@ -20,9 +22,10 @@ footer{border-top:1px solid #d6eaea;margin-top:48px;padding:18px 0;color:#5c7c7c
 </style></head>
 <body>
 <header><b>EdgeScope API Reference</b><a href="/">← home</a></header>
+<main>
 <h1>Get a free key</h1>
 <p>Scout tier: 30 calls/mo, 3 watched domains. No card.</p>
-<input id="ks-email" type="email" placeholder="you@example.com">
+<input id="ks-email" type="email" placeholder="you@example.com" aria-label="Email address">
 <button onclick="getKey()">Get my key</button>
 <pre id="ks-result" style="display:none"></pre>
 <script>
@@ -40,6 +43,20 @@ b.disabled=false;b.textContent='Get my key';}
 <p><span class="method">GET</span> <b>/v1/certs/{domain}/tls-posture</b> — Current TLS cert issuer, expiry, weakness signals.</p>
 <p><span class="method">POST</span> <b>/v1/watches</b> — Body <code>{"email":"…","domain":"…"}</code>. Adds to watchlist, establishes baseline.</p>
 
+<section id="release-proof" tabindex="-1"><h2>HTTPS release proof</h2>
+<p>Verify the live HTTPS response after a deploy with <code>esc_release_proof</code> or <code>POST /v1/releases/proof</code>. Send the same JSON and your EdgeScope key.</p>
+<pre><code>{
+  "domain": "edge-compliance-node.org",
+  "release_ref": "example-deploy-42",
+  "minimum_certificate_days": 7,
+  "expected_headers": {
+    "x-content-type-options": "nosniff"
+  }
+}</code></pre>
+<p>Try EdgeScope's own host with the example. For a host you control, the first lookup returns a DNS TXT challenge. Publish the exact record and retry with the same key. The proof is valid for up to 30 days.</p>
+<p>The receipt gives the verified certificate expiry and fingerprint, HTTP status, and each expected header comparison. It covers the root response from one public IPv4 edge. Save the JSON before and after deploying to compare the results.</p>
+<p>Use <code>release_ref</code> to label the receipt with your commit or deployment ID. To check the serving revision, have the deployment publish <code>X-Release-Revision</code> and send <code>x-release-revision</code> as an expected header.</p>
+</section>
 <h2>Auth</h2>
 <pre>Authorization: Bearer es_YOUR_KEY</pre>
 <p>Headers: <code>X-QuotaRemaining</code>, <code>X-ES-Tier</code>.</p>
@@ -56,8 +73,9 @@ curl -H "Authorization: Bearer es_KEY" \
 <tr><td>Watchdog</td><td>1,000</td><td>25</td><td>1h</td></tr>
 <tr><td>SOC</td><td>5,000</td><td>250</td><td>5 min</td></tr></table>
 
-<footer>EdgeScope · Open Agents · support@edge-compliance-node.org</footer>
 <!-- public-tools-start -->
-<section><h2>Public tools</h2><ul><li><a href="/subdomain-finder">Subdomain finder</a></li></ul><p>Agent example: call <code>esc_subdomains</code> with <code>{"domain":"example.com"}</code>. REST: <code>GET /v1/certs/example.com/subdomains</code> with your API key. Use <code>status</code>, <code>truncated</code> and each observation’s separate timestamps.</p></section>
+<section><h2>Public tools</h2><ul><li><a href="/subdomain-finder">Subdomain finder</a></li></ul><p>Agent example: call <code>esc_subdomains</code> with <code>{"domain":"example.com"}</code>. REST: <code>GET /v1/certs/example.com/subdomains</code> with your API key. Use <code>status</code>, <code>truncated</code> and each observation’s separate timestamps. To verify a site deploy, use <a href="#release-proof">HTTPS release proof</a>.</p></section>
 <!-- public-tools-end -->
+</main>
+<footer>EdgeScope · Open Agents · support@edge-compliance-node.org</footer>
 </body></html>

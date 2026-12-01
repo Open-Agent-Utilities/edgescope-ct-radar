@@ -1,6 +1,6 @@
 {
   "name": "edgescope-ct-radar",
-  "description": "Certificate Transparency subdomain inventory and live TLS posture.",
+  "description": "Certificate Transparency inventory, live TLS posture and owner-authorized HTTPS release proof.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://edge-compliance-node.org",
@@ -40,6 +40,79 @@
         "required": [
           "domain"
         ]
+      }
+    },
+    {
+      "name": "esc_release_proof",
+      "description": "Verify HTTPS, certificate validity and expected response headers on an authorized host. Returns a dated release receipt.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "domain"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "type": "string",
+            "maxLength": 232
+          },
+          "release_ref": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Caller-supplied commit or deployment identifier."
+          },
+          "expected_status": {
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 599,
+            "default": 200
+          },
+          "minimum_certificate_days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 90,
+            "default": 0
+          },
+          "expected_headers": {
+            "type": "object",
+            "additionalProperties": false,
+            "maxProperties": 5,
+            "properties": {
+              "cache-control": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "content-security-policy": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "permissions-policy": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "referrer-policy": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "strict-transport-security": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "x-content-type-options": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "x-frame-options": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "x-release-revision": {
+                "type": "string",
+                "maxLength": 512
+              }
+            }
+          }
+        }
       }
     }
   ],

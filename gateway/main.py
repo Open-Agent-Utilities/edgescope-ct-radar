@@ -284,14 +284,10 @@ def record_local_discovery(domain, observations):
 
 def tls_info(domain: str) -> dict:
     try:
-        # Resolve via DoH first (kernel/systemd resolver sometimes caches negative for fresh CF zones)
-        try:
-            dj = json.loads(urllib.request.urlopen(
-                "https://cloudflare-dns.com/dns-query?name="+domain+"&type=A",
-                headers={"Accept":"application/dns-json"}, timeout=15).read())
-            ip = [a["data"] for a in dj.get("Answer",[]) if a.get("type")==1][0]
-        except Exception:
-            ip = domain
+        domain = domain_name(domain)
+        ip, reason = release_proof.public_address(domain)
+        if not ip:
+            return {"has_tls": False, "note": reason}
         ctx = ssl.create_default_context()
         with socket.create_connection((ip, 443), timeout=12) as raw:
             with ctx.wrap_socket(raw, server_hostname=domain) as ss:
@@ -542,7 +538,8 @@ async def checkout_bundle():
 STATIC = BASE_DIR / "static"
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
-def home(): return (STATIC / "es_home.html").read_text()
+def home():
+    return HTMLResponse((STATIC / "es_home.html").read_text(), headers={"X-Content-Type-Options": "nosniff"})
 
 @app.get("/docs", response_class=HTMLResponse)
 def docs(): return (STATIC / "es_docs.html").read_text()
@@ -553,16 +550,19 @@ def docs(): return (STATIC / "es_docs.html").read_text()
 import sys as _sys
 _sys.path.insert(0, "/home/hermes/apps/_shared")
 from mcp_transport import build_mcp_router, _proxy, format_tool_path
+from _shared_mirror import release_proof
 
 
 _MCP_PORT = 8804
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.1.0', 'Certificate-Transparency radar: subdomains, TLS posture, deltas.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.2.0', 'Certificate Transparency inventory, live TLS posture and owner-authorized HTTPS release proof.')
 
 _MCP_TOOL_TABLE = [
     {"name": 'esc_subdomains', "description": 'Subdomain inventory from CT logs', "method": 'GET', "path": '/v1/certs/{domain}/subdomains',
      "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
     {"name": 'esc_tls', "description": 'Live TLS posture of a hostname', "method": 'GET', "path": '/v1/certs/{domain}/tls-posture',
      "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
+    {"name": "esc_release_proof", "description": release_proof.DESCRIPTION, "method": "POST",
+     "path": "/v1/releases/proof", "schema": release_proof.SCHEMA, "body": True},
 ]
 
 def _mcp_handler(tool, args, caller_key):
@@ -572,7 +572,8 @@ def _mcp_handler(tool, args, caller_key):
         if k not in filled and isinstance(spec_, dict) and "default" in spec_:
             filled[k] = spec_["default"]
     path = format_tool_path(tool["path"], filled)
-    out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=caller_key)
+    out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=caller_key,
+                 payload=filled if tool["body"] else None)
     return out.get("data", out) if isinstance(out, dict) else out
 
 _build_tools = [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"],
@@ -599,11 +600,34 @@ import sys as _sse
 _sse.path.insert(0, "/home/hermes/apps/_shared")
 from _shared_mirror.ct_spotter import CertSpotterSource, read_key
 from _shared_mirror.edge_tools import CTProviderError, EDGE_PAGE, fetch_crt_live, fetch_crt_sh, limit_inventory, observe_inventory
-from _shared_mirror.public_utility import Observations, domain_name, mount_public_utilities
+from _shared_mirror.public_utility import Observations, PublicBudget, domain_name, json_object, mount_public_utilities
 
 _certspotter = CertSpotterSource(read_key())
 _ct_observations = Observations(capacity=64, parallel=3)
 _public_ct_observations = Observations(capacity=64, parallel=2)
+
+_release_observations = Observations(parallel=3)
+_release_budget = PublicBudget()
+
+
+@app.post("/v1/releases/proof", description=release_proof.DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": release_proof.SCHEMA}}}})
+async def release_proof_check(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    body = await json_object(request, max_bytes=8192)
+    try:
+        domain, ref, status, days, headers = release_proof.request_values(body)
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    key_hash = row["key_hash"]
+    _release_budget.spend(key_hash)
+    snapshot = await _release_observations.get(
+        (key_hash, domain), lambda: asyncio.to_thread(release_proof.observe, domain, key_hash),
+        cache_if=lambda _: False,
+    )
+    request.state.es_key = row
+    return ok(release_proof.receipt(domain, ref, status, days, headers, snapshot))
 
 
 async def _public_subdomains(domain, body):

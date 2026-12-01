@@ -14,6 +14,40 @@ curl -X POST https://edge-compliance-node.org/mcp -H 'Content-Type: application/
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
+## Verify an HTTPS release
+
+Call MCP tool `esc_release_proof` or send the same JSON with your bearer key
+to `POST /v1/releases/proof`.
+
+```json
+{
+  "domain": "edge-compliance-node.org",
+  "release_ref": "example-deploy-42",
+  "minimum_certificate_days": 7,
+  "expected_headers": {"x-content-type-options": "nosniff"}
+}
+```
+
+EdgeScope's own site is enabled as the demonstration. To check a host you
+operate, first call the tool for it and publish the TXT record from
+`authorization.challenge`. Use the same key to retry. DNS consent is scoped
+to that hostname and key, expires after 30 days, and is checked each time.
+Removing the record revokes access once cached DNS expires. Revoking the
+EdgeScope key stops access immediately. Published TXT values grant no API access.
+
+Save the returned JSON before and after the change to compare observations.
+The report covers the HTTPS root response at one public IPv4 edge. It contains
+the HTTP status, selected header comparisons, verified certificate expiry
+and fingerprint, and an observation timestamp. Default expected status is 200.
+A certificate verification error or a confirmed mismatch fails the check.
+Unreachable HTTPS is unknown. The service uses Cloudflare DoH through
+`/usr/bin/curl`. Each completed lookup uses one call.
+
+`release_ref` is your label for the receipt. For a serving check, expect an
+`x-release-revision` response header containing the commit your deployment
+actually publishes. Header values are compared exactly after trimming boundary
+whitespace. Duplicate header fields do not match a single expected value.
+
 ## Deployment shape
 - FastAPI gateway (systemd user service) on the VPS, fronted by a Cloudflare Tunnel
 - SQLite (WAL) for keys, metering, watches, invoices; Stripe (LIVE) subscriptions for paid tiers
