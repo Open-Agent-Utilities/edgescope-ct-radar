@@ -119,7 +119,13 @@ curl -H "Authorization: Bearer es_KEY" \
   "html": "&lt;script src='https://cdn.example.org/app.js'&gt;&lt;/script&gt;"
 }</code></pre>
 <p>Supply up to 128 KiB of HTML. The dated receipt lists cross-origin script references found in static markup. Query strings and fragments are omitted. Save the receipt as a baseline for your next deployment.</p>
-<p>The check makes no network requests and observes neither dynamically loaded scripts nor execution. The coverage field reports unresolved references and the 100-reference cap.</p>
+<p>The check makes no network requests and observes neither dynamically loaded scripts nor execution. The coverage field reports unresolved references and the 100-reference cap. <a href="#script-inventory-compare">Compare two inventory receipts</a> after a deploy.</p>
+</section>
+<section id="script-inventory-compare" tabindex="-1"><h2>Compare script inventories</h2>
+<p>Call <code>esc_script_inventory_compare</code> over MCP, or send the same JSON with your EdgeScope key to <code>POST /v1/sites/script-inventory/compare</code>.</p>
+<p>Pass the two saved <code>data</code> objects as <code>baseline</code> and <code>current</code>. Use receipts for the same normalized page from comparable captures. EdgeScope uses the order you supply.</p>
+<p><code>added</code> and <code>removed</code> report differences when the capture missing the reference has complete static coverage. Partial captures can yield <code>unconfirmed_additions</code> or <code>unconfirmed_removals</code>. Check the two coverage entries before acting on the result.</p>
+<p>The comparison uses static references only. It makes no network requests and does not compare script contents or changes to query strings.</p>
 </section>
 </main>
 <footer>EdgeScope · Open Agents · support@edge-compliance-node.org</footer>

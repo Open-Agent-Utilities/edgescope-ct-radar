@@ -1,6 +1,6 @@
 {
   "name": "edgescope-ct-radar",
-  "description": "Certificate Transparency inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring, reachability, domain lookalikes, and supplied homepage script inventory.",
+  "description": "Certificate Transparency inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring, reachability, domain lookalikes, and homepage script inventory and comparison.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://edge-compliance-node.org",
@@ -231,6 +231,180 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 131072
+          }
+        }
+      }
+    },
+    {
+      "name": "esc_script_inventory_compare",
+      "description": "Compare two supplied EdgeScope static script inventory receipts for the same page.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "baseline",
+          "current"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "baseline": {
+            "type": "object",
+            "required": [
+              "page_url",
+              "observed_utc",
+              "evidence",
+              "references",
+              "coverage"
+            ],
+            "properties": {
+              "page_url": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2302
+              },
+              "observed_utc": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "evidence": {
+                "const": "supplied_static_html"
+              },
+              "inventory_version": {
+                "type": "integer",
+                "const": 1
+              },
+              "references": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "url",
+                    "occurrences"
+                  ],
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2302
+                    },
+                    "occurrences": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              },
+              "coverage": {
+                "type": "object",
+                "required": [
+                  "truncated",
+                  "base_unresolvable",
+                  "inert_markup_incomplete",
+                  "unresolved",
+                  "reference_limit"
+                ],
+                "properties": {
+                  "truncated": {
+                    "type": "boolean"
+                  },
+                  "base_unresolvable": {
+                    "type": "boolean"
+                  },
+                  "inert_markup_incomplete": {
+                    "type": "boolean"
+                  },
+                  "unresolved": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "reference_limit": {
+                    "type": "integer",
+                    "const": 100
+                  }
+                }
+              }
+            }
+          },
+          "current": {
+            "type": "object",
+            "required": [
+              "page_url",
+              "observed_utc",
+              "evidence",
+              "references",
+              "coverage"
+            ],
+            "properties": {
+              "page_url": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2302
+              },
+              "observed_utc": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "evidence": {
+                "const": "supplied_static_html"
+              },
+              "inventory_version": {
+                "type": "integer",
+                "const": 1
+              },
+              "references": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "url",
+                    "occurrences"
+                  ],
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2302
+                    },
+                    "occurrences": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              },
+              "coverage": {
+                "type": "object",
+                "required": [
+                  "truncated",
+                  "base_unresolvable",
+                  "inert_markup_incomplete",
+                  "unresolved",
+                  "reference_limit"
+                ],
+                "properties": {
+                  "truncated": {
+                    "type": "boolean"
+                  },
+                  "base_unresolvable": {
+                    "type": "boolean"
+                  },
+                  "inert_markup_incomplete": {
+                    "type": "boolean"
+                  },
+                  "unresolved": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "reference_limit": {
+                    "type": "integer",
+                    "const": 100
+                  }
+                }
+              }
+            }
           }
         }
       }

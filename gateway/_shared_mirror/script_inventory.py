@@ -9,19 +9,23 @@ from .public_utility import domain_name, utc_now
 MAX_HTML_BYTES = 128 * 1024
 MAX_BODY_BYTES = 6 * MAX_HTML_BYTES + 16 * 1024
 MAX_REFERENCES = 100
+MAX_INPUT_URL_LENGTH = 2048
+MAX_RECEIPT_URL_LENGTH = MAX_INPUT_URL_LENGTH + 254
+VERSION = 1
+EVIDENCE = "supplied_static_html"
 DESCRIPTION = "Inventory cross-origin script references from one supplied homepage HTML capture. No network requests."
 SCHEMA = {
     "type": "object", "required": ["page_url", "html"], "additionalProperties": False,
     "properties": {
-        "page_url": {"type": "string", "maxLength": 2048},
+        "page_url": {"type": "string", "maxLength": MAX_INPUT_URL_LENGTH},
         "html": {"type": "string", "minLength": 1, "maxLength": MAX_HTML_BYTES},
     },
 }
 AMBIGUOUS_URL = re.compile(r"[\\\x00-\x20\x7f]")
 
 
-def _url(value):
-    if not value or len(value) > 2048 or AMBIGUOUS_URL.search(value):
+def _url(value, *, max_length=MAX_INPUT_URL_LENGTH):
+    if not value or len(value) > max_length or AMBIGUOUS_URL.search(value):
         raise ValueError
     parsed = urlsplit(value)
     if parsed.scheme not in {"https", "http"} or not parsed.hostname or parsed.username is not None:
@@ -121,7 +125,8 @@ def receipt(body):
             continue
         references[source] = references.get(source, 0) + 1
     return {
-        "page_url": page, "observed_utc": utc_now(), "evidence": "supplied_static_html",
+        "page_url": page, "observed_utc": utc_now(), "evidence": EVIDENCE,
+        "inventory_version": VERSION,
         "references": [{"url": url, "occurrences": count} for url, count in sorted(references.items())],
         "coverage": {"truncated": truncated, "unresolved": unresolved, "inline_scripts": parser.inline,
                      "non_script_types": parser.non_executable, "same_origin_scripts": same_origin,

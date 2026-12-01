@@ -220,3 +220,15 @@ partial provider coverage.
 Call `esc_script_inventory` over MCP or send `{"page_url":"https://example.com/","html":"<script src='https://cdn.example.org/app.js'></script>"}` to `POST /v1/sites/script-inventory` with your EdgeScope key.
 
 The dated receipt inventories static cross-origin script references in one supplied capture. It resolves relative paths, omits query strings and fragments, and reports unresolved references and truncation. The server makes no network requests, observes no runtime behavior, and does not store the submitted HTML.
+
+### Compare two receipts
+
+Call `esc_script_inventory_compare` over MCP or `POST /v1/sites/script-inventory/compare`
+with your EdgeScope key. Send the original inventory `data` objects as
+`baseline` and `current` for the same normalized page. Receipts issued before
+the version field was added are accepted.
+
+The response reports added and removed references, with per-capture coverage
+and unconfirmed changes when a truncated or incomplete capture prevents a
+definitive comparison. Changes describe the supplied static captures.
+The tool makes no network requests and compares reference presence only.

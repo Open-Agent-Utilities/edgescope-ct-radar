@@ -561,9 +561,9 @@ domain_lookalike.prepare()
 
 
 _MCP_PORT = 8804
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.6.0', 'Certificate Transparency inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring, reachability, domain lookalikes, and supplied homepage script inventory.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.7.0', 'Certificate Transparency inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring, reachability, domain lookalikes, and homepage script inventory and comparison.')
 
-from _shared_mirror import script_inventory
+from _shared_mirror import script_compare, script_inventory
 
 _MCP_TOOL_TABLE = [
     {"name": 'esc_subdomains', "description": 'Subdomain inventory from CT logs', "method": 'GET', "path": '/v1/certs/{domain}/subdomains',
@@ -582,6 +582,8 @@ _MCP_TOOL_TABLE = [
      "path": "/v1/domains/lookalike", "schema": domain_lookalike.SCHEMA, "body": True},
     {"name": "esc_script_inventory", "description": script_inventory.DESCRIPTION, "method": "POST",
      "path": "/v1/sites/script-inventory", "schema": script_inventory.SCHEMA, "body": True},
+    {"name": "esc_script_inventory_compare", "description": script_compare.DESCRIPTION, "method": "POST",
+     "path": "/v1/sites/script-inventory/compare", "schema": script_compare.SCHEMA, "body": True},
 ]
 
 def _mcp_handler(tool, args, caller_key):
@@ -765,6 +767,26 @@ async def supplied_script_inventory(request: Request, authpair: tuple = Depends(
     body = await json_object(request, max_bytes=script_inventory.MAX_BODY_BYTES)
     try:
         result = await asyncio.to_thread(script_inventory.receipt, body)
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    request.state.es_key = row
+    return ok(result)
+
+
+_script_compare_budget = PublicBudget()
+
+
+@app.post("/v1/sites/script-inventory/compare", description=script_compare.DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": script_compare.SCHEMA}}}})
+async def supplied_script_inventory_compare(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    _script_compare_budget.spend(row["key_hash"])
+    try:
+        body = await json_object(request, max_bytes=script_compare.MAX_BODY_BYTES)
+        result = await asyncio.to_thread(script_compare.compare, body)
+    except RecursionError:
+        raise HTTPException(400, detail="Send two script inventory receipt objects.") from None
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
     request.state.es_key = row
