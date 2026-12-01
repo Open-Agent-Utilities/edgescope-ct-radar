@@ -90,7 +90,7 @@ b.disabled=false;b.textContent='Get my key';}
   "reference": "edge-compliance-node.org",
   "candidate": "edge-complaince-node.org"
 }</code></pre>
-<p>Use an owner-verified registrable domain as the reference. EdgeScope's own domain is ready to try. Only the reference uses DNS authorization. Candidate comparison happens locally.</p>
+<p>Use an owner-verified registrable domain as the reference. EdgeScope's own domain is ready to try. Only the reference uses DNS authorization. Candidate comparison happens locally. <code>authorization_required</code> returns a verification challenge, and <code>unknown</code> means the ownership lookup was unavailable.</p>
 <p>The result shows the canonical hostnames and cites specific evidence, such as a typo, a visually confusable label or a reference embedded in another domain's subdomains. A similarity signal describes the spelling and structure of the supplied names.</p>
 </section>
 <h2>Auth</h2>

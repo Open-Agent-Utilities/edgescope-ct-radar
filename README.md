@@ -143,12 +143,15 @@ key to `POST /v1/domains/lookalike`.
 Verify the exact registrable reference through the EdgeScope DNS TXT
 challenge. EdgeScope's own host is ready to try. The candidate is evaluated
 locally. Responses use canonical ASCII hostnames and distinguish
-`same_domain`, `within_reference`, `similar`, and `no_signal`.
+`same_domain`, `within_reference`, `similar`, and `no_signal`. A missing
+ownership proof returns `authorization_required`. An unavailable ownership
+lookup returns `unknown`.
 
 A separate hostname can have the same registrable label under a different
-suffix, a matching Unicode confusable skeleton, a hyphenation change, an
-adjacent transposition or a single character edit. Typo and bare subdomain
-label signals apply to reference labels of at least five characters.
+suffix, a matching Unicode confusable skeleton for the registrable label,
+a hyphenation change, an adjacent transposition or a single character edit.
+Hyphenation, typo and bare subdomain label signals apply to reference labels
+of at least five characters.
 A reference domain embedded in another hostname's subdomains is also
 reported. Signals describe the supplied names and their structure.
 A DNS subdomain relationship alone leaves ownership and affiliation open.

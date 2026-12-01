@@ -70,6 +70,22 @@ class DomainLookalikeTests(TestCase):
             self.assertEqual(report["signals"],[])
             skeleton.assert_not_called()
 
+    def test_result_fields_are_stable_across_statuses(self):
+        same=compare(REFERENCE)
+        similar=compare("edge-complaince-node.org")
+        denied=compare("example.net",authorization={"status":"required"})
+        unknown=compare("example.net",authorization={"status":"unknown","reason":"ownership_dns_unavailable"})
+        self.assertEqual(set(same),set(similar))
+        self.assertEqual(set(similar),set(denied))
+        self.assertEqual(set(denied),set(unknown))
+        self.assertEqual(denied["reason"],"reference_verification_required")
+        self.assertEqual(unknown["reason"],"ownership_dns_unavailable")
+
+    def test_multiple_signals_for_a_single_hyphen_change(self):
+        result=compare("edge-compliancenode.org")
+        self.assertIn("one_character_edit",result["signals"])
+        self.assertIn("hyphenation_variant",result["signals"])
+
     def test_reference_only_is_sent_to_the_authorizer(self):
         with patch.object(look.release_proof,"authorize_host",return_value=VERIFIED) as authorize:
             self.assertEqual(look.authorize(REFERENCE,"key"),VERIFIED)

@@ -4,12 +4,15 @@ from __future__ import annotations
 import ctypes
 from ctypes.util import find_library
 from functools import lru_cache
-from itertools import islice
+import logging
 import os
 from pathlib import Path
 import unicodedata
 
-import idna
+try:
+    import idna
+except ImportError:
+    idna = None
 
 from . import release_proof
 from .public_utility import RESERVED_SUFFIXES, utc_now
@@ -35,19 +38,33 @@ class ComparisonUnavailable(Exception):
 def _suffix_list():
     source = Path(__file__).with_name("public-suffix-list.dat")
     try:
+        version = None
         with source.open(encoding="utf-8") as file:
-            version = next(line.removeprefix("// VERSION: ").strip()
-                           for line in islice(file, 16) if line.startswith("// VERSION: "))
+            for line in file:
+                if line.startswith("// VERSION: "):
+                    version = line.removeprefix("// VERSION: ").strip()
+                    break
+                if line.strip() and not line.startswith("//"):
+                    break
+        if not version:
+            raise ComparisonUnavailable("suffix_data_unavailable")
         lib = ctypes.CDLL(find_library("psl") or "libpsl.so.5")
         lib.psl_load_file.argtypes = [ctypes.c_char_p]
         lib.psl_load_file.restype = ctypes.c_void_p
         lib.psl_registrable_domain.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
         lib.psl_registrable_domain.restype = ctypes.c_char_p
+        lib.psl_free.argtypes = [ctypes.c_void_p]
+        lib.psl_free.restype = None
         context = lib.psl_load_file(os.fsencode(source))
-    except (OSError, AttributeError, StopIteration, UnicodeError) as error:
+    except (OSError, AttributeError, UnicodeError) as error:
         raise ComparisonUnavailable("suffix_data_unavailable") from error
     if not context:
         raise ComparisonUnavailable("suffix_data_unavailable")
+    # Text PSL parsing needs a native build that handles both ACE and private rules.
+    for sample in (b"a.xn--55qx5d.cn", b"a.github.io"):
+        if lib.psl_registrable_domain(context, sample) != sample:
+            lib.psl_free(context)
+            raise ComparisonUnavailable("suffix_data_incompatible")
     return lib, context, version
 
 
@@ -71,6 +88,22 @@ def _confusables():
     return table
 
 
+_startup_error = None
+
+
+def prepare():
+    """Warm the comparison datasets without making other tools depend on them."""
+    global _startup_error
+    try:
+        if idna is None:
+            raise ComparisonUnavailable("idna_unavailable")
+        _suffix_list()
+        _confusables()
+    except ComparisonUnavailable as error:
+        _startup_error = str(error)
+        logging.getLogger(__name__).error("Domain lookalike initialization failed: %s", error)
+
+
 def _hostname(value, limit):
     if not isinstance(value, str) or not 1 <= len(value) <= limit:
         raise ValueError("Send a domain name as text, within the length shown in the tool schema.")
@@ -86,13 +119,17 @@ def _hostname(value, limit):
 
 def _registrable(hostname):
     lib, context, _ = _suffix_list()
-    value = lib.psl_registrable_domain(context, hostname.encode("ascii"))
+    # libpsl returns a pointer into this input. ctypes copies it as c_char_p.
+    encoded = hostname.encode("ascii")
+    value = lib.psl_registrable_domain(context, encoded)
     if value is None:
         raise ValueError("Use a hostname with a registrable domain below its public suffix.")
     return value.decode("ascii")
 
 
 def request_values(body):
+    if _startup_error:
+        raise ComparisonUnavailable(_startup_error)
     if set(body) != {"reference", "candidate"}:
         raise ValueError("Send one owner-verified reference and one candidate hostname.")
     reference = _hostname(body["reference"], MAX_REFERENCE_LENGTH)
@@ -133,10 +170,13 @@ def authorize(reference, key_hash):
 
 def compare(reference, candidate, candidate_domain, authorization):
     result = {"reference": reference, "candidate": candidate, "candidate_registrable": candidate_domain,
-              "authorization": authorization, "observed_utc": utc_now(), "signals": []}
+              "authorization": authorization, "observed_utc": utc_now(), "signals": [],
+              "reason": None, "sources": {"public_suffixes": _suffix_list()[2],
+                                         "unicode_confusables": UNICODE_VERSION}}
     if authorization["status"] != "verified":
-        status = "authorization_required" if authorization["status"] == "required" else "unknown"
-        return {**result, "status": status, "reason": authorization.get("reason")}
+        required = authorization["status"] == "required"
+        return {**result, "status": "authorization_required" if required else "unknown",
+                "reason": "reference_verification_required" if required else authorization.get("reason")}
     if candidate == reference:
         return {**result, "status": "same_domain"}
     if candidate_domain == reference:
@@ -165,5 +205,4 @@ def compare(reference, candidate, candidate_domain, authorization):
     elif len(left) >= 5 and reference_label in subdomains:
         signals.append("reference_label_in_subdomain")
 
-    return {**result, "status": "similar" if signals else "no_signal", "signals": signals,
-            "sources": {"public_suffixes": _suffix_list()[2], "unicode_confusables": UNICODE_VERSION}}
+    return {**result, "status": "similar" if signals else "no_signal", "signals": signals}
