@@ -1,13 +1,13 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "org.edge-compliance-node/edgescope-ct-radar",
-  "description": "Certificate Transparency MCP: subdomains, TLS posture, reachability, lookalikes, script inventory.",
+  "description": "CT inventory, HTTPS and attested rollout checks, script inventory and drift, and domain lookalikes.",
   "title": "EdgeScope",
   "repository": {
     "url": "https://github.com/Open-Agent-Utilities/edgescope-ct-radar",
     "source": "github"
   },
-  "version": "1.8.0",
+  "version": "1.14.0",
   "websiteUrl": "https://edge-compliance-node.org",
   "remotes": [
     {
@@ -15,13 +15,13 @@
       "url": "https://edge-compliance-node.org/mcp",
       "headers": [
         {
-          "description": "Your API key as a Bearer token. Initialize and tools/list work without it, but tool calls need it. Free key: POST https://edge-compliance-node.org/keys/self-serve with a JSON body like {\"email\":\"you@example.com\"}",
+          "description": "Use your verified API key. https://edge-compliance-node.org/docs#client-key-setup",
           "isRequired": true,
           "value": "Bearer {api_key}",
           "isSecret": true,
           "variables": {
             "api_key": {
-              "description": "API key for edge-compliance-node.org. Free tier available, no card needed.",
+              "description": "Raw API key from mailbox verification or paid fulfillment. The install config adds Bearer.",
               "isRequired": true,
               "isSecret": true
             }
