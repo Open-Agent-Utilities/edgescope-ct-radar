@@ -561,11 +561,15 @@ domain_lookalike.prepare()
 
 
 _MCP_PORT = 8804
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.9.0', 'Certificate Transparency inventory, TLS posture, HTTPS release and serving-asset proof, WordPress presence, header monitoring, reachability with network evidence, domain lookalikes, and homepage script inventory and comparison.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.11.0', 'Certificate Transparency inventory, TLS posture, HTTPS release and serving-asset proof, WordPress presence, header monitoring, reachability with network evidence, domain lookalikes, and homepage script inventory and comparison. Serving-asset rollout replay.')
 
 from _shared_mirror import script_compare, script_inventory
 
+from _shared_mirror import rollout_replay
+
 _MCP_TOOL_TABLE = [
+    {"name": "esc_rollout_replay", "description": rollout_replay.DESCRIPTION, "method": "POST",
+     "path": "/v1/releases/rollout-replay", "schema": rollout_replay.SCHEMA, "body": True},
     {"name": 'esc_subdomains', "description": 'Subdomain inventory from CT logs', "method": 'GET', "path": '/v1/certs/{domain}/subdomains',
      "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
     {"name": 'esc_tls', "description": 'Live TLS posture of a hostname', "method": 'GET', "path": '/v1/certs/{domain}/tls-posture',
@@ -835,5 +839,19 @@ async def supplied_script_inventory_compare(request: Request, authpair: tuple = 
         raise HTTPException(400, detail="Send two script inventory receipt objects.") from None
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
+    request.state.es_key = row
+    return ok(result)
+
+
+@app.post("/v1/releases/rollout-replay", description=rollout_replay.DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": rollout_replay.SCHEMA}}}})
+async def supplied_rollout_replay(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    try:
+        raw = await json_object(request, max_bytes=rollout_replay.MAX_BODY_BYTES)
+        result = rollout_replay.replay(rollout_replay.Request.model_validate(raw))
+    except (ValueError, RecursionError):
+        raise HTTPException(400, detail="Invalid rollout observations. Check phases, timestamps, digests and pilot scope.") from None
     request.state.es_key = row
     return ok(result)

@@ -1,6 +1,6 @@
 {
   "name": "edgescope-ct-radar",
-  "description": "Certificate Transparency inventory, TLS posture, HTTPS release and serving-asset proof, WordPress presence, header monitoring, reachability with network evidence, domain lookalikes, and homepage script inventory and comparison.",
+  "description": "Certificate Transparency inventory, TLS posture, HTTPS release and serving-asset proof, WordPress presence, header monitoring, reachability with network evidence, domain lookalikes, and homepage script inventory and comparison. Serving-asset rollout replay.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://edge-compliance-node.org",
@@ -12,6 +12,239 @@
     "url": "https://edge-compliance-node.org/mcp"
   },
   "tools": [
+    {
+      "name": "esc_rollout_replay",
+      "description": "Assess supplied EdgeScope serving-asset receipts through baseline, deployment and optional rollback.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Baseline Sha256",
+            "type": "string"
+          },
+          "candidate_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Candidate Sha256",
+            "type": "string"
+          },
+          "observations": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "phase": {
+                  "enum": [
+                    "baseline",
+                    "deploy",
+                    "rollback"
+                  ],
+                  "title": "Phase",
+                  "type": "string"
+                },
+                "receipt": {
+                  "properties": {
+                    "domain": {
+                      "maxLength": 253,
+                      "title": "Domain",
+                      "type": "string"
+                    },
+                    "path": {
+                      "maxLength": 512,
+                      "title": "Path",
+                      "type": "string"
+                    },
+                    "vantage": {
+                      "maxLength": 40,
+                      "title": "Vantage",
+                      "type": "string"
+                    },
+                    "observed_utc": {
+                      "maxLength": 40,
+                      "title": "Observed Utc",
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pass",
+                        "fail",
+                        "unknown"
+                      ],
+                      "title": "Status",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "anyOf": [
+                        {
+                          "maxLength": 96,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Reason"
+                    },
+                    "authorization": {
+                      "properties": {
+                        "status": {
+                          "maxLength": 32,
+                          "title": "Status",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ],
+                      "title": "Check",
+                      "type": "object"
+                    },
+                    "attestation": {
+                      "properties": {
+                        "status": {
+                          "maxLength": 32,
+                          "title": "Status",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ],
+                      "title": "Check",
+                      "type": "object"
+                    },
+                    "expected": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "sha256": {
+                              "pattern": "^[a-f0-9]{64}$",
+                              "title": "Sha256",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "sha256"
+                          ],
+                          "title": "Expected",
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "tls": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "status": {
+                              "maxLength": 32,
+                              "title": "Status",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ],
+                          "title": "Check",
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "http": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "status": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "title": "Status"
+                            },
+                            "sha256": {
+                              "anyOf": [
+                                {
+                                  "pattern": "^[a-f0-9]{64}$",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "title": "Sha256"
+                            },
+                            "cache_status": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 40,
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "title": "Cache Status"
+                            }
+                          },
+                          "title": "ObservedAsset",
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    }
+                  },
+                  "required": [
+                    "domain",
+                    "path",
+                    "vantage",
+                    "observed_utc",
+                    "status",
+                    "authorization",
+                    "attestation"
+                  ],
+                  "title": "Receipt",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "phase",
+                "receipt"
+              ],
+              "title": "Observation",
+              "type": "object"
+            },
+            "maxItems": 12,
+            "minItems": 2,
+            "title": "Observations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "baseline_sha256",
+          "candidate_sha256",
+          "observations"
+        ],
+        "title": "Request",
+        "type": "object"
+      }
+    },
     {
       "name": "esc_subdomains",
       "description": "Subdomain inventory from CT logs",
