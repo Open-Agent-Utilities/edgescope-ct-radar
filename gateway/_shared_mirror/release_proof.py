@@ -143,8 +143,8 @@ def dns_answers(name, kind):
     return records if status in {"answered", "nxdomain"} else None
 
 
-def authorize_host(domain, key_hash):
-    if domain == DEMO_HOST:
+def authorize_host(domain, key_hash, *, allow_demo=True):
+    if allow_demo and domain == DEMO_HOST:
         return {"status": "verified", "method": "operator_authorized"}
     answers = dns_answers(PROOF_PREFIX + domain, "TXT")
     if answers is None:

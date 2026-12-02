@@ -1,6 +1,6 @@
 {
   "name": "edgescope-ct-radar",
-  "description": "Certificate Transparency inventory, TLS posture, HTTPS release and serving-asset proof, WordPress presence, header monitoring, reachability with network evidence, domain lookalikes, and homepage script inventory and comparison. Serving-asset rollout replay.",
+  "description": "Certificate Transparency inventory, TLS and release proof, WordPress presence, header monitoring, reachability, domain lookalikes, and homepage script inventory, comparison and drift replay.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://edge-compliance-node.org",
@@ -12,6 +12,135 @@
     "url": "https://edge-compliance-node.org/mcp"
   },
   "tools": [
+    {
+      "name": "esc_subdomains",
+      "description": "Subdomain inventory from CT logs",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      }
+    },
+    {
+      "name": "esc_tls",
+      "description": "Live TLS posture of a hostname",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      }
+    },
+    {
+      "name": "esc_release_proof",
+      "description": "Verify HTTPS, certificate validity and expected response headers on an authorized host. Returns a dated release receipt.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "domain"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "type": "string",
+            "maxLength": 232
+          },
+          "release_ref": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Caller-supplied commit or deployment identifier."
+          },
+          "expected_status": {
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 599,
+            "default": 200
+          },
+          "minimum_certificate_days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 90,
+            "default": 0
+          },
+          "expected_headers": {
+            "type": "object",
+            "additionalProperties": false,
+            "maxProperties": 5,
+            "properties": {
+              "cache-control": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "content-security-policy": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "permissions-policy": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "referrer-policy": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "strict-transport-security": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "x-content-type-options": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "x-frame-options": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "x-release-revision": {
+                "type": "string",
+                "maxLength": 512
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "esc_serving_asset",
+      "description": "Verify the fixed EdgeScope pilot asset against its GitHub Actions attestation and return a dated serving receipt.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "artifact_base64",
+          "bundle_json"
+        ],
+        "properties": {
+          "artifact_base64": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 21848,
+            "description": "Base64 of the original, identity-encoded CI asset."
+          },
+          "bundle_json": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 32768,
+            "description": "The original single Sigstore provenance bundle as a JSON string."
+          }
+        }
+      }
+    },
     {
       "name": "esc_rollout_replay",
       "description": "Assess supplied EdgeScope serving-asset receipts through baseline, deployment and optional rollback.",
@@ -243,135 +372,6 @@
         ],
         "title": "Request",
         "type": "object"
-      }
-    },
-    {
-      "name": "esc_subdomains",
-      "description": "Subdomain inventory from CT logs",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "domain": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "domain"
-        ]
-      }
-    },
-    {
-      "name": "esc_tls",
-      "description": "Live TLS posture of a hostname",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "domain": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "domain"
-        ]
-      }
-    },
-    {
-      "name": "esc_release_proof",
-      "description": "Verify HTTPS, certificate validity and expected response headers on an authorized host. Returns a dated release receipt.",
-      "inputSchema": {
-        "type": "object",
-        "required": [
-          "domain"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "domain": {
-            "type": "string",
-            "maxLength": 232
-          },
-          "release_ref": {
-            "type": "string",
-            "maxLength": 128,
-            "description": "Caller-supplied commit or deployment identifier."
-          },
-          "expected_status": {
-            "type": "integer",
-            "minimum": 200,
-            "maximum": 599,
-            "default": 200
-          },
-          "minimum_certificate_days": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 90,
-            "default": 0
-          },
-          "expected_headers": {
-            "type": "object",
-            "additionalProperties": false,
-            "maxProperties": 5,
-            "properties": {
-              "cache-control": {
-                "type": "string",
-                "maxLength": 512
-              },
-              "content-security-policy": {
-                "type": "string",
-                "maxLength": 512
-              },
-              "permissions-policy": {
-                "type": "string",
-                "maxLength": 512
-              },
-              "referrer-policy": {
-                "type": "string",
-                "maxLength": 512
-              },
-              "strict-transport-security": {
-                "type": "string",
-                "maxLength": 512
-              },
-              "x-content-type-options": {
-                "type": "string",
-                "maxLength": 512
-              },
-              "x-frame-options": {
-                "type": "string",
-                "maxLength": 512
-              },
-              "x-release-revision": {
-                "type": "string",
-                "maxLength": 512
-              }
-            }
-          }
-        }
-      }
-    },
-    {
-      "name": "esc_serving_asset",
-      "description": "Verify the fixed EdgeScope pilot asset against its GitHub Actions attestation and return a dated serving receipt.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "artifact_base64",
-          "bundle_json"
-        ],
-        "properties": {
-          "artifact_base64": {
-            "type": "string",
-            "minLength": 4,
-            "maxLength": 21848,
-            "description": "Base64 of the original, identity-encoded CI asset."
-          },
-          "bundle_json": {
-            "type": "string",
-            "minLength": 2,
-            "maxLength": 32768,
-            "description": "The original single Sigstore provenance bundle as a JSON string."
-          }
-        }
       }
     },
     {
@@ -723,6 +723,56 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    {
+      "name": "esc_script_drift",
+      "description": "Compare supplied homepage scripts with a saved, DNS-authorized baseline and replay changes on the EdgeScope pilot host.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "domain",
+          "action"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "type": "string",
+            "maxLength": 232,
+            "description": "Pilot hostname: edge-compliance-node.org."
+          },
+          "action": {
+            "enum": [
+              "authorize",
+              "capture",
+              "promote",
+              "replay"
+            ]
+          },
+          "html": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 131072
+          },
+          "captured_utc": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "baseline_version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "cursor": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
           }
         }
       }

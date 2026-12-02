@@ -77,7 +77,46 @@ class _Inventory(HTMLParser):
             del self.inert[match:]
 
 
-def receipt(body):
+class _DocumentInventory(_Inventory):
+    CDATA_CONTENT_ELEMENTS = _Inventory.CDATA_CONTENT_ELEMENTS + (
+        "textarea", "title", "xmp", "iframe", "noembed", "noframes", "plaintext",
+    )
+
+    def __init__(self):
+        super().__init__()
+        self.root_open = False
+        self.root_close = None
+        self.ambiguous_markup = False
+
+    def handle_starttag(self, tag, attributes):
+        if tag == "html" and not self.inert:
+            self.root_open = True
+            self.root_close = None
+        if tag == "plaintext" and not self.inert:
+            self.ambiguous_markup = True
+        super().handle_starttag(tag, attributes)
+
+    def handle_startendtag(self, tag, attributes):
+        if not self.inert and (tag == "html" or tag in self.CDATA_CONTENT_ELEMENTS):
+            self.ambiguous_markup = True
+        super().handle_startendtag(tag, attributes)
+
+    def handle_endtag(self, tag):
+        if tag == "html" and self.root_open and not self.inert:
+            self.root_open = False
+            self.root_close = self.getpos()
+        super().handle_endtag(tag)
+
+    def has_document_end(self, html):
+        terminal = re.search(r"</html\s*>\s*\Z", html, re.IGNORECASE)
+        if self.ambiguous_markup or not terminal:
+            return False
+        start = terminal.start()
+        location = (html.count("\n", 0, start) + 1, start - html.rfind("\n", 0, start) - 1)
+        return self.root_close == location
+
+
+def receipt(body, *, require_document_end=False):
     if set(body) != {"page_url", "html"} or not all(isinstance(value, str) for value in body.values()):
         raise ValueError("Send one page_url and one HTML capture as text.")
     try:
@@ -88,7 +127,7 @@ def receipt(body):
     if not 1 <= size <= MAX_HTML_BYTES:
         raise ValueError("The capture must contain 1 to 131072 UTF-8 bytes.")
 
-    parser = _Inventory()
+    parser = _DocumentInventory() if require_document_end else _Inventory()
     try:
         parser.feed(body["html"])
         parser.close()
@@ -124,7 +163,7 @@ def receipt(body):
             truncated = True
             continue
         references[source] = references.get(source, 0) + 1
-    return {
+    result = {
         "page_url": page, "observed_utc": utc_now(), "evidence": EVIDENCE,
         "inventory_version": VERSION,
         "references": [{"url": url, "occurrences": count} for url, count in sorted(references.items())],
@@ -136,3 +175,6 @@ def receipt(body):
                      "limits": ["static_script_src_only", "cross_origin_is_origin_based",
                                 "query_and_fragment_omitted", "network_and_execution_unobserved"]},
     }
+    if require_document_end:
+        result["coverage"]["incomplete_document"] = not parser.has_document_end(body["html"])
+    return result

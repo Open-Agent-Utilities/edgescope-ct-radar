@@ -28,7 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, HTMLResponse, JSONResponse, RedirectResponse, PlainTextResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
-from _shared_mirror import header_monitor, network_context, reachability
+from _shared_mirror import header_monitor, network_context, reachability, script_drift
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 DB_PATH = os.environ.get("ES_DB_PATH", str(BASE_DIR / "data" / "edgescope.db"))
@@ -93,6 +93,9 @@ def migrate():
         """)
         c.execute(header_monitor.CREATE_TABLE)
         c.execute(reachability.CREATE_TABLE)
+        c.execute(script_drift.CREATE_STATE)
+        c.execute(script_drift.CREATE_EVENTS)
+        c.execute(script_drift.CREATE_INDEX)
 migrate()
 
 def _h(x): return hashlib.sha256(x.encode()).hexdigest()
@@ -561,15 +564,13 @@ domain_lookalike.prepare()
 
 
 _MCP_PORT = 8804
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.11.0', 'Certificate Transparency inventory, TLS posture, HTTPS release and serving-asset proof, WordPress presence, header monitoring, reachability with network evidence, domain lookalikes, and homepage script inventory and comparison. Serving-asset rollout replay.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.12.0', 'Certificate Transparency inventory, TLS and release proof, WordPress presence, header monitoring, reachability, domain lookalikes, and homepage script inventory, comparison and drift replay.')
 
 from _shared_mirror import script_compare, script_inventory
 
 from _shared_mirror import rollout_replay
 
 _MCP_TOOL_TABLE = [
-    {"name": "esc_rollout_replay", "description": rollout_replay.DESCRIPTION, "method": "POST",
-     "path": "/v1/releases/rollout-replay", "schema": rollout_replay.SCHEMA, "body": True},
     {"name": 'esc_subdomains', "description": 'Subdomain inventory from CT logs', "method": 'GET', "path": '/v1/certs/{domain}/subdomains',
      "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
     {"name": 'esc_tls', "description": 'Live TLS posture of a hostname', "method": 'GET', "path": '/v1/certs/{domain}/tls-posture',
@@ -578,6 +579,8 @@ _MCP_TOOL_TABLE = [
      "path": "/v1/releases/proof", "schema": release_proof.SCHEMA, "body": True},
     {"name": "esc_serving_asset", "description": serving_asset.DESCRIPTION, "method": "POST",
      "path": "/v1/releases/serving-asset", "schema": serving_asset.SCHEMA, "body": True},
+    {"name": "esc_rollout_replay", "description": rollout_replay.DESCRIPTION, "method": "POST",
+     "path": "/v1/releases/rollout-replay", "schema": rollout_replay.SCHEMA, "body": True},
     {"name": "esc_wordpress_presence", "description": wordpress_presence.DESCRIPTION, "method": "POST",
      "path": "/v1/sites/wordpress-presence", "schema": wordpress_presence.SCHEMA, "body": True},
     {"name": "esc_header_monitor", "description": header_monitor.DESCRIPTION, "method": "POST",
@@ -590,6 +593,8 @@ _MCP_TOOL_TABLE = [
      "path": "/v1/sites/script-inventory", "schema": script_inventory.SCHEMA, "body": True},
     {"name": "esc_script_inventory_compare", "description": script_compare.DESCRIPTION, "method": "POST",
      "path": "/v1/sites/script-inventory/compare", "schema": script_compare.SCHEMA, "body": True},
+    {"name": "esc_script_drift", "description": script_drift.DESCRIPTION, "method": "POST",
+     "path": "/v1/sites/script-drift", "schema": script_drift.SCHEMA, "body": True},
 ]
 
 def _mcp_handler(tool, args, caller_key):
@@ -696,6 +701,20 @@ async def serving_asset_check(request: Request, authpair: tuple = Depends(auth_d
         lambda: asyncio.to_thread(serving_asset.observe, _asset_pilot, key_hash, artifact, bundle),
         cache_if=lambda _: False,
     )
+    request.state.es_key = row
+    return ok(result)
+
+
+@app.post("/v1/releases/rollout-replay", description=rollout_replay.DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": rollout_replay.SCHEMA}}}})
+async def supplied_rollout_replay(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    try:
+        raw = await json_object(request, max_bytes=rollout_replay.MAX_BODY_BYTES)
+        result = rollout_replay.replay(rollout_replay.Request.model_validate(raw))
+    except (ValueError, RecursionError):
+        raise HTTPException(400, detail="Invalid rollout observations. Check phases, timestamps, digests and pilot scope.") from None
     request.state.es_key = row
     return ok(result)
 
@@ -843,15 +862,37 @@ async def supplied_script_inventory_compare(request: Request, authpair: tuple = 
     return ok(result)
 
 
-@app.post("/v1/releases/rollout-replay", description=rollout_replay.DESCRIPTION,
+@app.post("/v1/sites/script-drift", description=script_drift.DESCRIPTION,
           openapi_extra={"requestBody": {"required": True, "content": {
-              "application/json": {"schema": rollout_replay.SCHEMA}}}})
-async def supplied_rollout_replay(request: Request, authpair: tuple = Depends(auth_dep)):
+              "application/json": {"schema": script_drift.SCHEMA}}}})
+async def supplied_script_drift(request: Request, authpair: tuple = Depends(auth_dep)):
     row, _ = authpair
     try:
-        raw = await json_object(request, max_bytes=rollout_replay.MAX_BODY_BYTES)
-        result = rollout_replay.replay(rollout_replay.Request.model_validate(raw))
-    except (ValueError, RecursionError):
-        raise HTTPException(400, detail="Invalid rollout observations. Check phases, timestamps, digests and pilot scope.") from None
+        body = await json_object(request, max_bytes=script_inventory.MAX_BODY_BYTES)
+        domain, action, captured = script_drift.request_values(body)
+    except (ValueError, RecursionError) as error:
+        raise HTTPException(400, detail=str(error)) from None
+    owner = row["key_hash"]
+    authorization = await _observe_site(domain, owner, script_drift.authorize)
+    prefix = {"domain": domain, "authorization": authorization, "evidence": "supplied_static_html"}
+    if authorization["status"] != "verified" or action == "authorize":
+        state = "authorized" if authorization["status"] == "verified" else (
+            "authorization_required" if authorization["status"] == "required" else "unknown")
+        result = {"status": state}
+    else:
+        try:
+            now = int(time.time())
+            if action == "replay":
+                result = await asyncio.to_thread(script_drift.replay, conn, owner, domain,
+                                                 body.get("cursor"), body.get("limit", 25), now)
+            else:
+                refs, reasons = await asyncio.to_thread(script_drift.capture, domain, body["html"])
+                result = ({"status": "inconclusive", "reasons": reasons, "event": None} if reasons else
+                          await asyncio.to_thread(script_drift.record, conn, owner, domain, action,
+                                                  body["baseline_version"], captured, refs, TIERS[row["tier"]]["domains"], now))
+        except header_monitor.InactiveKey:
+            raise HTTPException(403, detail={"error": "key_disabled"}) from None
+        except ValueError as error:
+            raise HTTPException(400, detail=str(error)) from None
     request.state.es_key = row
-    return ok(result)
+    return ok({**prefix, **result})
