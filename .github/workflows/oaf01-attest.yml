@@ -6,6 +6,9 @@ on:
     paths:
       - ".github/workflows/oaf01-attest.yml"
       - "examples/oaf01/*.js"
+      - "gateway/_shared_mirror/serving_asset.py"
+      - "tests/test_serving_asset.py"
+      - "tests/verify_owned_page.py"
   workflow_dispatch:
 
 permissions:
@@ -46,3 +49,21 @@ jobs:
           name: oaf01-proof
           retention-days: 7
           path: build/
+      - name: Check page-to-asset receipts with offline provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: gateway
+        run: |
+          python3 -m venv "$RUNNER_TEMP/edgescope-python"
+          "$RUNNER_TEMP/edgescope-python/bin/python" -m pip install fastapi==0.115.13
+          mkdir -p "$RUNNER_TEMP/edgescope-trust"
+          ln -s "$(command -v gh)" "$RUNNER_TEMP/edgescope-trust/gh"
+          gh attestation trusted-root > "$RUNNER_TEMP/edgescope-trust/trusted_root.jsonl"
+          "$RUNNER_TEMP/edgescope-python/bin/python" -m unittest discover -s tests -p test_serving_asset.py
+          "$RUNNER_TEMP/edgescope-python/bin/python" tests/verify_owned_page.py --fixtures build \
+            --trust "$RUNNER_TEMP/edgescope-trust" --source-commit "$GITHUB_SHA" > page-receipts.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oau01-page-receipts
+          retention-days: 7
+          path: page-receipts.json
