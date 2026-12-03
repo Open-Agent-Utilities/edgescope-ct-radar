@@ -6,7 +6,8 @@ from http.client import IncompleteRead
 import re
 from urllib.parse import urljoin, urlsplit
 
-from . import release_proof
+from . import reachability, release_proof
+from .public_utility import domain_name
 
 
 LIMIT = 128 * 1024
@@ -39,9 +40,9 @@ def _reference(value, base):
 
 def _same_origin(url, domain):
     try:
-        name = url.hostname.encode("idna").decode("ascii").lower()
+        name = domain_name(url.hostname)
         return url.scheme == "https" and name == domain and url.port in (None, 443)
-    except (ValueError, UnicodeError):
+    except ValueError:
         return False
 
 
@@ -166,6 +167,8 @@ def _signals(domain, html, headers, *, html_mode):
 
 def read_homepage(response, domain):
     result = {"status": response.status, "evidence": [], "sample": None, "verdict": "inconclusive"}
+    if reachability.is_http_challenge(response):
+        return {**result, "reason": "http_challenge"}
     if response.status != 200:
         return {**result, "reason": "redirected" if 300 <= response.status < 400 else "unexpected_http_status"}
     media_type = response.headers.get_content_type()

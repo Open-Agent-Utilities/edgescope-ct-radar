@@ -117,7 +117,7 @@
     },
     {
       "name": "esc_serving_asset",
-      "description": "Verify the fixed EdgeScope pilot asset against its GitHub Actions attestation and return a dated serving receipt.",
+      "description": "Verify the fixed EdgeScope pilot asset or demo page script against GitHub Actions provenance.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -125,6 +125,14 @@
           "artifact_base64",
           "bundle_json"
         ],
+        "dependentRequired": {
+          "expected_path": [
+            "source_commit"
+          ],
+          "source_commit": [
+            "expected_path"
+          ]
+        },
         "properties": {
           "artifact_base64": {
             "type": "string",
@@ -137,6 +145,17 @@
             "minLength": 2,
             "maxLength": 32768,
             "description": "The original single Sigstore provenance bundle as a JSON string."
+          },
+          "expected_path": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^/assets/oau01-[a-z0-9][a-z0-9-]{0,62}\\.js$",
+            "description": "CI-approved script path for the fixed demo page. Supply source_commit with this field."
+          },
+          "source_commit": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$",
+            "description": "Full source commit from the CI release claim. Supply expected_path with this field."
           }
         }
       }
@@ -463,6 +482,10 @@
               "source": {
                 "const": "RIPEstat RIS"
               },
+              "observed_utc": {
+                "type": "string",
+                "maxLength": 40
+              },
               "status": {
                 "enum": [
                   "complete",
@@ -498,10 +521,6 @@
                     }
                   }
                 }
-              },
-              "observed_utc": {
-                "type": "string",
-                "maxLength": 40
               }
             }
           }
@@ -548,7 +567,7 @@
           "html": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 131072
+            "description": "Complete HTML capture, up to 262144 UTF-8 bytes."
           }
         }
       }
@@ -729,7 +748,7 @@
     },
     {
       "name": "esc_script_drift",
-      "description": "Compare supplied homepage scripts with a saved, DNS-authorized baseline and replay changes on the EdgeScope pilot host.",
+      "description": "Compare supplied homepage scripts with a saved baseline and replay changes for an exact, DNS-verified hostname.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -741,7 +760,7 @@
           "domain": {
             "type": "string",
             "maxLength": 232,
-            "description": "Pilot hostname: edge-compliance-node.org."
+            "description": "Exact hostname you control. Complete the DNS proof using this key before saving or replaying captures."
           },
           "action": {
             "enum": [
@@ -754,7 +773,7 @@
           "html": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 131072
+            "description": "Complete HTML capture, up to 262144 UTF-8 bytes."
           },
           "captured_utc": {
             "type": "string",
@@ -775,6 +794,15 @@
             "maximum": 50
           }
         }
+      }
+    },
+    {
+      "name": "esc_quota_status",
+      "description": "Read this key's monthly limit, remaining calls, and next UTC reset. Free to call even at zero balance.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
       }
     }
   ],

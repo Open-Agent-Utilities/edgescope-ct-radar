@@ -9,13 +9,13 @@ from . import header_monitor, release_proof, script_compare, script_inventory
 
 
 PILOT_HOST = release_proof.DEMO_HOST
-DESCRIPTION = "Compare supplied homepage scripts with a saved, DNS-authorized baseline and replay changes on the EdgeScope pilot host."
+DESCRIPTION = "Compare supplied homepage scripts with a saved baseline and replay changes for an exact, DNS-verified hostname."
 CURSOR = r"^[a-f0-9]{32}$"
 RETENTION = 30 * 86400
 MAX_EVENTS = 100
 SCHEMA = {"type": "object", "required": ["domain", "action"], "additionalProperties": False, "properties": {
     "domain": {"type": "string", "maxLength": 253 - len(release_proof.PROOF_PREFIX),
-               "description": f"Pilot hostname: {PILOT_HOST}."},
+               "description": "Exact hostname you control. Complete the DNS proof using this key before saving or replaying captures."},
     "action": {"enum": ["authorize", "capture", "promote", "replay"]},
     "html": script_inventory.SCHEMA["properties"]["html"],
     "captured_utc": {"type": "string", "maxLength": 40},
@@ -41,8 +41,6 @@ CREATE_INDEX = """CREATE INDEX IF NOT EXISTS script_drift_owner_events ON script
 
 def request_values(body):
     domain = release_proof.owner_hostname(body.get("domain"))
-    if domain != PILOT_HOST:
-        raise ValueError(f"Saved script drift currently supports only {PILOT_HOST}.")
     action = body.get("action")
     if not isinstance(action, str) or action not in FIELDS:
         raise ValueError("Select authorize, capture, promote or replay.")
@@ -60,6 +58,7 @@ def request_values(body):
         if (type(body["baseline_version"]) is not int or not 0 <= body["baseline_version"] < 2**31
                 or not isinstance(body["html"], str)):
             raise ValueError("Supply a baseline version and HTML text.")
+        script_inventory.capture_size(body["html"])
         try:
             when = script_compare._observation_time(body["captured_utc"])
             observed = datetime.fromisoformat(when)

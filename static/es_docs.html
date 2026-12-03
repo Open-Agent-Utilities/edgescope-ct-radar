@@ -6,42 +6,162 @@
 <style>
 body{font:15px/1.65 -apple-system,BlinkMacSystemFont,sans-serif;color:#12202b;background:#f4fcfc;max-width:860px;margin:0 auto;padding:24px}
 header{border-bottom:1px solid #d6eaea;padding:14px 0;display:flex;justify-content:space-between}
-a{color:#0ea5a5;text-decoration:none}
+a{color:#176468;text-decoration:underline}
 h1{margin:30px 0 8px;font-size:26px}h2{margin:26px 0 8px;font-size:20px}
 code{background:#dcf0f0;padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}
 pre code{background:none;padding:0}
 #release-proof pre,#wordpress-presence pre,#header-monitor pre,#reachability pre,#domain-lookalike pre,#script-inventory pre{white-space:pre-wrap;overflow-wrap:anywhere}
-pre{background:#082025;color:#cdf3f3;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
+pre{background:#082025;color:#cdf3f3;padding:14px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:12px 0}
 .note{background:#fef9c3;border-left:3px solid #eab308;padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0;font-size:14px}
 input{padding:10px;border:1px solid #cbd5e1;border-radius:6px;width:55%}
-button{padding:10px 16px;background:#0ea5a5;color:#fff;border:0;border-radius:6px;cursor:pointer}
+button{padding:10px 16px;background:#176468;color:#fff;border:0;border-radius:6px;cursor:pointer}
 table{width:100%;border-collapse:collapse;font-size:14px;margin:10px 0}
 th,td{padding:8px;border-bottom:1px solid #d6eaea;text-align:left}
-footer{border-top:1px solid #d6eaea;margin-top:48px;padding:18px 0;color:#5c7c7c;font-size:13px}
+footer{border-top:1px solid #d6eaea;margin-top:48px;padding:18px 0;color:#436363;font-size:13px}
 .method{display:inline-block;font-weight:700;font-size:12px;background:#ccf3f3;color:#046b6b;padding:2px 8px;border-radius:4px;margin-right:6px}
 </style></head>
 <body>
 <header><b>EdgeScope API Reference</b><a href="/">← home</a></header>
 <main>
 <h1>Get a free key</h1>
-<p>Scout tier: 30 calls/mo, 3 watched domains. No card.</p>
-<input id="ks-email" type="email" placeholder="you@example.com" aria-label="Email address">
-<button onclick="getKey()">Get my key</button>
-<pre id="ks-result" style="display:none"></pre>
+<style>
+#verified-key-start button,#verified-key-confirm button{background:#16474a;color:#fff;border:0;border-radius:6px;padding:10px 14px;cursor:pointer}
+#verified-key-start input:not([type=checkbox]),#verified-key-confirm input{box-sizing:border-box;width:min(100%,26rem)}
+#verified-key-start input[type=checkbox]{width:auto}
+#verified-key-result{white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+<section aria-label="Verified free key signup">
+<p>We’ll email you a one-time code to issue or replace a free API key.</p>
+<p>Look for the code from <code>access@verify.market-insight-global.com</code> (Open Agent Utilities). If you already have a working key, you can keep using it until you confirm a replacement.</p>
+<p>The free allowance is per verified email address on this product. Plus-tagged addresses are treated as distinct addresses.</p>
+<form id="verified-key-start">
+  <p><label for="verified-key-email">Email address</label><br>
+    <input id="verified-key-email" type="email" required autocomplete="email" maxlength="254"></p>
+  <details>
+    <summary>Recover an older key</summary>
+    <p>Enter your old key to keep its quota and saved data. If this email has only been used for an older, unverified key, you can start a separate account.</p>
+    <p><label for="verified-key-legacy">Existing API key</label><br>
+      <input id="verified-key-legacy" type="password" maxlength="128" autocomplete="off"></p>
+    <p><label><input id="verified-key-fresh" type="checkbox"> Start a separate account</label></p>
+  </details>
+  <p><button type="submit">Email a code</button></p>
+</form>
+<form id="verified-key-confirm" hidden>
+  <p><label for="verified-key-code">Verification code</label><br>
+    <input id="verified-key-code" type="text" required maxlength="32" autocomplete="one-time-code" spellcheck="false"></p>
+  <p><button type="submit">Verify and get key</button> <button id="verified-key-restart" type="button">Start over</button></p>
+</form>
+<p id="verified-key-message" role="status" aria-live="polite"></p>
+<pre id="verified-key-result" hidden tabindex="0" aria-label="Your new API key"></pre>
+<details>
+  <summary>Request a key from an agent or script</summary>
+  <p>POST a JSON object with <code>email</code> to <code>/keys/self-serve</code>. With the returned
+    <code>data.challenge_id</code> and the code from your mailbox, POST <code>challenge_id</code> and
+    <code>code</code> to <code>/keys/self-serve/confirm</code>. Save <code>data.api_key</code>
+    and use it in the <code>Authorization: Bearer</code> header. Verified recovery replaces the
+    previous verified key and keeps its remaining quota.</p>
+</details>
+</section>
 <script>
-async function getKey(){const b=document.getElementById('ks-email').nextElementSibling;b.disabled=true;b.textContent='Issuing…';
-const email=document.getElementById('ks-email').value;
-const r=await fetch('/keys/self-serve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email})});
-const j=await r.json();const out=document.getElementById('ks-result');out.style.display='block';
-out.textContent=j.ok?('Your key:\n'+j.data.api_key+'\n\nQuota: '+j.data.quota+' calls/mo'):('Err: '+(j.detail?.message||j.detail?.error));
-b.disabled=false;b.textContent='Get my key';}
+(() => {
+  const start = document.getElementById("verified-key-start");
+  const confirm = document.getElementById("verified-key-confirm");
+  const email = document.getElementById("verified-key-email");
+  const legacy = document.getElementById("verified-key-legacy");
+  const fresh = document.getElementById("verified-key-fresh");
+  const code = document.getElementById("verified-key-code");
+  const message = document.getElementById("verified-key-message");
+  const result = document.getElementById("verified-key-result");
+  let challenge;
+  const errors = {
+    invalid_email: "Enter a valid email address.",
+    verification_rate_limited: "Please wait before requesting another code.",
+    verification_daily_limit: "Today’s verification email limit has been reached. Try again after midnight UTC.",
+    verification_invalid: "The code is invalid, expired or already used.",
+    key_recovery_unavailable: "This account or key could not be recovered.",
+    verified_account_already_exists: "This email already has a verified key. Start over without the separate-account option to replace it.",
+    legacy_recovery_choice_required: "To keep your older key’s quota and data, start over and provide it. You can also choose to start a separate account.",
+    invalid_recovery_choice: "Provide an existing key or choose to start a separate account."
+  };
+  async function post(url, body) {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body),
+    });
+    const output = await response.json();
+    if (!response.ok) {
+      const wait = output.detail?.retry_after_seconds;
+      if (response.status === 429 && Number.isSafeInteger(wait) && wait > 0) {
+        const minutes = Math.ceil(wait / 60);
+        throw new Error(`Try again in about ${minutes} minute${minutes === 1 ? "" : "s"}.`);
+      }
+      throw new Error(errors[output.detail?.error] || "Verification is temporarily unavailable.");
+    }
+    return output.data;
+  }
+  function reset() {
+    challenge = undefined;
+    code.value = "";
+    result.textContent = "";
+    result.hidden = true;
+    message.textContent = "";
+    confirm.hidden = true;
+    start.hidden = false;
+    email.focus();
+  }
+  document.getElementById("verified-key-restart").addEventListener("click", reset);
+  start.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = event.submitter;
+    button.disabled = true;
+    message.textContent = "Requesting a verification code…";
+    result.textContent = "";
+    result.hidden = true;
+    try {
+      const body = {email: email.value.trim()};
+      if (legacy.value) body.legacy_key = legacy.value.trim();
+      if (fresh.checked) body.start_fresh = true;
+      challenge = (await post("/keys/self-serve", body)).challenge_id;
+      legacy.value = "";
+      start.hidden = true;
+      confirm.hidden = false;
+      message.textContent = "Check your inbox and enter the code within 15 minutes.";
+      code.focus();
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  confirm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = event.submitter;
+    button.disabled = true;
+    message.textContent = "Verifying your code…";
+    try {
+      const data = await post("/keys/self-serve/confirm", {challenge_id: challenge, code: code.value.trim()});
+      challenge = undefined;
+      code.value = "";
+      confirm.hidden = true;
+      message.textContent = "Copy your new API key now and save it somewhere secure.";
+      result.textContent = data.api_key;
+      result.hidden = false;
+      result.focus();
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+})();
 </script>
 
 <h2>Endpoints</h2>
 <p><span class="method">GET</span> <b>/v1/certs/{domain}/subdomains</b> — Unique subdomains observed in CT logs. Cached per tier freshness.</p>
-<p><span class="method">GET</span> <b>/v1/certs/{domain}/new-since/{ISO8601}</b> — Delta of subdomains first seen after a given timestamp. Establishes baseline on first call.</p>
+<p><span class="method">GET</span> <b>/v1/certs/{domain}/new-since/{ISO8601}</b> — Compare the sampled CT entry dates with your cutoff. A provider outage returns <code>status: unknown</code> and uses no monthly quota. Same-day date-only and undated entries count as uncertain. <code>coverage</code> identifies limited samples.</p>
 <p><span class="method">GET</span> <b>/v1/certs/{domain}/tls-posture</b> — Current TLS certificate issuer, expiry and expiry warning. An unavailable check reports unknown.</p>
-<p><span class="method">POST</span> <b>/v1/watches</b> — Body <code>{"email":"…","domain":"…"}</code>. Adds to watchlist, establishes baseline.</p>
+<p><span class="method">POST</span> <b>/v1/watches</b> — Body <code>{"email":"…","domain":"…"}</code>. Uses the email address associated with the API key. A repeat for the same key and domain returns the existing watch. A baseline failure leaves the watch limit unchanged.</p>
 
 <section id="release-proof" tabindex="-1"><h2>HTTPS release proof</h2>
 <p>Verify the live HTTPS response after a deploy with <code>esc_release_proof</code> or <code>POST /v1/releases/proof</code>. Send the same JSON and your EdgeScope key.</p>
@@ -54,8 +174,19 @@ b.disabled=false;b.textContent='Get my key';}
   }
 }</code></pre>
 <p>Try EdgeScope's own host with the example. For a host you control, the first lookup returns a DNS TXT challenge. Publish the exact record and retry with the same key. The proof is valid for up to 30 days.</p>
+<p>Ownership challenges and proof-only responses use no monthly calls over REST or MCP. A completed authorized check uses one call. These endpoints require an active key with quota available.</p>
 <p>The receipt gives the verified certificate expiry and fingerprint, HTTP status, and each expected header comparison. It covers the root response from one public IPv4 edge. Save the JSON before and after deploying to compare the results.</p>
 <p>Use <code>release_ref</code> to label the receipt with your commit or deployment ID. To check the serving revision, have the deployment publish <code>X-Release-Revision</code> and send <code>x-release-revision</code> as an expected header.</p>
+</section>
+<section id="page-artifact-proof" tabindex="-1"><h2>Verify a deployed page’s script</h2>
+<p>On the EdgeScope pilot, call <code>esc_serving_asset</code> or send the same JSON with your EdgeScope key to <code>POST /v1/releases/serving-asset</code>. Take the expected script path, source commit, original script bytes and signed bundle from the same CI release.</p>
+<pre><code>{
+  "expected_path": "/assets/oau01-baseline.js",
+  "source_commit": "fdb4cb38c22d8a68b5dc1511b5585904d253d4f1",
+  "artifact_base64": "…",
+  "bundle_json": "…"
+}</code></pre>
+<p>Replace the two placeholders with the original script in base64 and the Sigstore JSON bundle as a string. <code>pass</code> means the page references the expected script and its verified bytes match. A stale reference fails with <code>page_script_path_mismatch</code>. An incomplete observation or unverifiable bundle returns <code>unknown</code>. The receipt dates the page and script separately.</p>
 </section>
 <section id="wordpress-presence" tabindex="-1"><h2>WordPress presence</h2>
 <p>Call <code>esc_wordpress_presence</code> over MCP or send the same JSON with your EdgeScope key to <code>POST /v1/sites/wordpress-presence</code>.</p>
@@ -119,7 +250,8 @@ curl -H "Authorization: Bearer es_KEY" \
   "page_url": "https://edge-compliance-node.org/",
   "html": "&lt;script src='https://cdn.example.org/app.js'&gt;&lt;/script&gt;"
 }</code></pre>
-<p>Supply up to 128 KiB of HTML. The dated receipt lists cross-origin script references found in static markup. Query strings and fragments are omitted. Save the receipt as a baseline for your next deployment.</p>
+<p>Supply a complete capture up to 256 KiB of UTF-8 HTML. The dated receipt lists cross-origin script references found in static markup. Query strings and fragments are omitted. Save the receipt as a baseline for your next deployment.</p>
+<p>Each complete capture can contain up to 262,144 UTF-8 bytes. If it is larger, the <code>capture_too_large</code> error gives the size and limit. Save a complete smaller capture before retrying. Requests over the JSON size limit return <code>capture_request_too_large</code> before the HTML is read.</p>
 <p>The check makes no network requests and observes neither dynamically loaded scripts nor execution. The coverage field reports unresolved references and the 100-reference cap. <a href="#script-inventory-compare">Compare two inventory receipts</a> after a deploy.</p>
 </section>
 <section id="script-inventory-compare" tabindex="-1"><h2>Compare script inventories</h2>
@@ -128,6 +260,20 @@ curl -H "Authorization: Bearer es_KEY" \
 <p><code>added</code> and <code>removed</code> report differences when the capture missing the reference has complete static coverage. Partial captures can yield <code>unconfirmed_additions</code> or <code>unconfirmed_removals</code>. Check the two coverage entries before acting on the result.</p>
 <p>The comparison uses static references only. It makes no network requests and does not compare script contents or changes to query strings.</p>
 </section>
-</main>
-<footer>EdgeScope · Open Agents · support@edge-compliance-node.org</footer>
+<section id="script-drift"><h2>Try script drift</h2>
+<p><a href="/demo/script-drift">Run the three-step script demo</a> to inspect a synthetic baseline, script change, and recovery. The result includes the sample tool inputs. The demo needs no key or DNS changes and stores no state.</p>
+<p>For saved observations, call <code>esc_script_drift</code> with <code>{"domain":"example.com","action":"authorize"}</code>. Publish the supplied TXT value at the exact <code>authorization.challenge.record</code> and check its <code>expires_utc</code>. Retry with the same key and hostname after DNS updates. Once verified, promote a complete capture as the baseline, run another capture after deployment, then run one after rollback. Use <code>action: replay</code> to read stored changes. You can use an exact hostname you control. Each capture can be up to 256 KiB of UTF-8 HTML.</p></section>
+<section id="client-key-setup"><h2>Set up an agent key</h2>
+<p>Official MCP Registry record: <a href="https://registry.modelcontextprotocol.io/v0.1/servers/org.edge-compliance-node%2Fedgescope-ct-radar/versions/latest"><code>org.edge-compliance-node/edgescope-ct-radar</code></a>.</p>
+<p id="monthly-quota">Call <code>esc_quota_status</code> over MCP with <code>{}</code> to read your monthly limit, remaining calls, and next reset at midnight UTC on the first day of the month. The tool uses zero calls and works with an active key even when your balance is zero.</p>
+<p>Request a mailbox code at <code>POST /keys/self-serve</code> and send the challenge ID and code to <code>POST /keys/self-serve/confirm</code>. Save the raw key in your client under <code>EDGESCOPE_API_KEY</code>. The HTTP request sends <code>Authorization: Bearer &lt;key&gt;</code>.</p>
+<p>The free plan has 30 metered calls per verified email address on this product each calendar month, resetting at midnight UTC. Confirming a replacement for the same verified free account retains its used quota and retires the previous key. Saved script drift requires exact-host TXT proof. The synthetic demo runs without a key.</p></section>
+<section id="evidence-kit" tabindex="-1"><h2>Save and share evidence receipts</h2>
+<p><a href="/assets/open-agents-evidence-v1.zip" download>Download the offline evidence kit</a> or open the <a href="/assets/open-agents-receipt-v1.schema.json">receipt v1 schema</a>.</p>
+<p>The kit converts EdgeScope serving-asset receipts and BreachWatch DMARC cutover results. It packs up to 25 receipts, removes identical records, preserves conflicts, and verifies a SHA-256 digest. The README contains working examples.</p>
+<p>Run the tools locally with Python. Keep a copy of the expected bundle digest in a separate trusted channel before sharing. The digest detects changes to receipt data and bundle metadata. Source trust comes from the original evidence.</p>
+</section>
+<p>Watches created before account ownership checks need to be registered again with the API key and its verified address.</p></main>
+<footer>EdgeScope · Open Agents · support@market-insight-global.com</footer>
+
 </body></html>

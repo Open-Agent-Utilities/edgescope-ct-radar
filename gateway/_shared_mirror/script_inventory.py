@@ -6,7 +6,7 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 from .public_utility import domain_name, utc_now
 
 
-MAX_HTML_BYTES = 128 * 1024
+MAX_HTML_BYTES = 256 * 1024
 MAX_BODY_BYTES = 6 * MAX_HTML_BYTES + 16 * 1024
 MAX_REFERENCES = 100
 MAX_INPUT_URL_LENGTH = 2048
@@ -18,7 +18,8 @@ SCHEMA = {
     "type": "object", "required": ["page_url", "html"], "additionalProperties": False,
     "properties": {
         "page_url": {"type": "string", "maxLength": MAX_INPUT_URL_LENGTH},
-        "html": {"type": "string", "minLength": 1, "maxLength": MAX_HTML_BYTES},
+        "html": {"type": "string", "minLength": 1,
+                 "description": f"Complete HTML capture, up to {MAX_HTML_BYTES} UTF-8 bytes."},
     },
 }
 AMBIGUOUS_URL = re.compile(r"[\\\x00-\x20\x7f]")
@@ -116,16 +117,33 @@ class _DocumentInventory(_Inventory):
         return self.root_close == location
 
 
+class CaptureTooLarge(ValueError):
+    def __init__(self, size):
+        self.detail = {"error": "capture_too_large", "received_bytes": size, "limit_bytes": MAX_HTML_BYTES,
+                       "retry": "Retry with a complete HTML capture within the byte limit."}
+        super().__init__("The HTML capture exceeds the byte limit.")
+
+
+def capture_size(html):
+    try:
+        size = len(html.encode("utf-8"))
+    except UnicodeError:
+        raise ValueError("Send valid UTF-8 HTML.") from None
+    if size > MAX_HTML_BYTES:
+        raise CaptureTooLarge(size)
+    if not size:
+        raise ValueError("Send a nonempty HTML capture.")
+    return size
+
+
 def receipt(body, *, require_document_end=False):
     if set(body) != {"page_url", "html"} or not all(isinstance(value, str) for value in body.values()):
         raise ValueError("Send one page_url and one HTML capture as text.")
     try:
         origin, page = _url(body["page_url"])
-        size = len(body["html"].encode("utf-8"))
     except (ValueError, UnicodeError):
-        raise ValueError("Send a public HTTP(S) page URL and valid UTF-8 HTML.") from None
-    if not 1 <= size <= MAX_HTML_BYTES:
-        raise ValueError("The capture must contain 1 to 131072 UTF-8 bytes.")
+        raise ValueError("Send a public HTTP(S) page URL.") from None
+    size = capture_size(body["html"])
 
     parser = _DocumentInventory() if require_document_end else _Inventory()
     try:

@@ -11,6 +11,11 @@ from pathlib import Path
 import re
 from time import monotonic
 
+try:
+    import idna
+except ImportError:
+    idna = None
+
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 
@@ -22,10 +27,15 @@ BODY_LIMIT = 1024
 def domain_name(value: object) -> str:
     if not isinstance(value, str) or not 1 <= len(value) <= 254:
         raise ValueError("Enter a domain such as example.com.")
+    value = value.strip()
+    if idna is None and not value.isascii():
+        raise ValueError("Use an ASCII or punycode domain.")
     try:
-        domain = value.strip().rstrip(".").encode("idna").decode("ascii").lower()
+        hostname = (idna.encode(value, uts46=True, std3_rules=True, transitional=False).decode("ascii")
+                    if idna is not None else value.lower())
     except UnicodeError:
         raise ValueError("Enter a valid domain such as example.com.") from None
+    domain = hostname.removesuffix(".")
     parts = domain.split(".")
     if (len(domain) > 253 or len(parts) < 2 or not parts[-1][0:1].isalpha()
             or parts[-1] in RESERVED_SUFFIXES or not all(LABEL.fullmatch(label) for label in parts)):

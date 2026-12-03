@@ -19,6 +19,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -33,7 +34,7 @@ from _shared_mirror import header_monitor, network_context, reachability, script
 BASE_DIR = Path(__file__).resolve().parents[1]
 DB_PATH = os.environ.get("ES_DB_PATH", str(BASE_DIR / "data" / "edgescope.db"))
 ADMIN_USER = os.environ.get("ES_ADMIN_USER", "esadmin")
-ADMIN_PASS = os.environ.get("ES_ADMIN_PASS", "Edgescope-adm1n-2026")
+ADMIN_PASS = os.environ.get("ES_ADMIN_PASS", "")
 UA = {"User-Agent": "Mozilla/5.0 (compatible; EdgeScopeBot/1.0; +https://edge-compliance-node.org)"}
 
 INGEST_TOKEN_FILE = BASE_DIR / "data" / "ingest_token.txt"
@@ -56,8 +57,13 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET","PO
 
 # ---- branding ----
 import sys as _sb
-_sb.path.insert(0, "/home/hermes/apps/_shared")
+_RUNTIME = Path(__file__).resolve().parents[2] / "_shared"
+if not _RUNTIME.is_dir():
+    _RUNTIME = Path(__file__).resolve().parent / "_runtime"
+_sb.path.insert(0, str(_RUNTIME))
 from branding import mount_brand_routes
+import quota_admission, stripe_checkout
+from gateway_guard import require_admin
 mount_brand_routes(app, 'edgescope')
 
 
@@ -96,7 +102,24 @@ def migrate():
         c.execute(script_drift.CREATE_STATE)
         c.execute(script_drift.CREATE_EVENTS)
         c.execute(script_drift.CREATE_INDEX)
+        c.commit()
+        c.execute("BEGIN IMMEDIATE")
+        watch_columns = {row["name"] for row in c.execute("PRAGMA table_info(watches)")}
+        if "owner_key_hash" not in watch_columns:
+            c.execute("ALTER TABLE watches ADD COLUMN owner_key_hash TEXT")
+        if "baseline_count" not in watch_columns:
+            c.execute("ALTER TABLE watches ADD COLUMN baseline_count INTEGER")
+        # Legacy rows have no authenticated principal. Retain the record for support and require re-enrollment.
+        c.execute("UPDATE watches SET active=0 WHERE owner_key_hash IS NULL AND active=1")
+        c.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_watch_owner_domain
+                     ON watches(owner_key_hash,domain) WHERE active=1 AND owner_key_hash IS NOT NULL""")
+        quota_admission.initialize(c)
+        stripe_checkout.initialize(c)
 migrate()
+
+from verified_free_keys import VerifiedFreeKeys
+_verified_keys = VerifiedFreeKeys(DB_PATH, "es_", legacy_adoption_enabled=True)
+_verified_keys.initialize()
 
 def _h(x): return hashlib.sha256(x.encode()).hexdigest()
 def _month():
@@ -110,7 +133,8 @@ def issue_key(tier, label="", email=""):
     return raw
 
 def lookup_key(raw):
-    return conn().execute("SELECT key_hash,tier,active FROM api_keys WHERE key_hash=?", (_h(raw),)).fetchone()
+    return _verified_keys.lookup(raw)
+
 
 def usage(kh):
     r = conn().execute("SELECT calls FROM usage_month WHERE month=? AND key_hash=?", (_month(), kh)).fetchone()
@@ -132,30 +156,34 @@ def record_inv(source, ext, tier, email, payload={}):
 def invoice_seen(ext):
     return conn().execute("SELECT 1 FROM invoices WHERE external_id=?", (ext,)).fetchone() is not None
 
-async def auth_dep(authorization: str | None = Header(default=None)):
+async def auth_dep(request: Request, authorization: str | None = Header(default=None)):
     if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(401, detail={"error": "missing_api_key",
-            "free_key": "POST /keys/self-serve with {email}"})
-    row = lookup_key(authorization.split(None, 1)[1].strip())
+        raise HTTPException(401, detail={"error": "missing_api_key", **_KEY_SIGNUP_HELP})
+    row = lookup_key(authorization.partition(" ")[2].strip())
     if row is None: raise HTTPException(401, detail={"error": "invalid_api_key"})
     if not row["active"]: raise HTTPException(403, detail={"error": "key_disabled"})
-    rem = remaining(row["tier"], row["key_hash"])
-    if rem <= 0:
+    hold = quota_admission.admit(conn, row["key_hash"], TIERS[row["tier"]]["monthly_quota"])
+    if hold is None:
         raise HTTPException(429, detail={"error": "quota_exceeded",
             "upgrade": "https://edge-compliance-node.org/#pricing"})
-    return row, rem
+    request.state.quota_hold = hold
+    return row, hold.prior_remaining
 
 @app.middleware("http")
 async def meter_mw(request, call_next):
-    resp = await call_next(request)
-    kr = getattr(request.state, "es_key", None)
-    if kr is not None:
-        incr(kr["key_hash"])
-        resp.headers["X-QuotaRemaining"] = str(max(0, remaining(kr["tier"], kr["key_hash"])))
-        resp.headers["X-ES-Tier"] = kr["tier"]
-    return resp
+    return await quota_admission.metered(request, call_next, conn, "es_key", tier_header="X-ES-Tier",
+                                         unmetered_state="es_unmetered_key")
 
 def ok(data, **meta): return {"ok": True, "data": data, "meta": meta or {}}
+
+
+def ownership_result(request, row, result, *, proof_only=False):
+    if not proof_only and result["authorization"]["status"] == "verified":
+        request.state.es_key = row
+    else:
+        request.state.es_unmetered_key = row
+    return ok(result)
+
 
 def _selfserve_ip_guard(request, conn_):
     """Rate-limit free key minting: 5/day per IP.Best-effort; IP from CF/XFF headers."""
@@ -198,8 +226,8 @@ def _summarize_entries(domain: str, entries: list[dict], timestamp_source: str) 
         if not isinstance(names, str):
             continue
         for raw_name in names.splitlines():
-            name = raw_name.strip().lower().removeprefix("*.").rstrip(".")
-            if not name.endswith("." + domain) or len(name) > 253:
+            name = raw_name.strip().lower().removesuffix(".")
+            if name.startswith("*.") or not name.endswith("." + domain) or len(name) > 253:
                 continue
             if not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in name.split(".")):
                 continue
@@ -337,29 +365,52 @@ async def certs_subdomains(request: Request, domain: str, limit: int = 100,
 @app.get("/v1/certs/{domain}/new-since/{iso_ts}")
 async def certs_new_since(request: Request, domain: str, iso_ts: str,
                            authpair: tuple = Depends(auth_dep)):
-    row, rem = authpair; request.state.es_key = row
-    domain = domain.lower().strip()
-    if not re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", domain):
-        raise HTTPException(400, detail={"error": "invalid_domain"})
+    row, _ = authpair
+    try:
+        domain = domain_name(domain)
+    except ValueError:
+        raise HTTPException(400, detail={"error": "invalid_domain"}) from None
     since = ct_timestamp(iso_ts)
     if since is None:
         raise HTTPException(400, detail={"error": "bad_timestamp", "expected": "ISO 8601"})
-    result = await run_async(summarize, domain)
-    observations = record_local_discovery(domain, result["subdomain_observations"])
+    _ct_delta_budget.spend(row["key_hash"])
+    result = await observe_inventory(domain, summarize_inventory, record_local_discovery, _ct_observations)
+    observations = result["subdomain_observations"]
+    cutoff_day = since.date().isoformat()
     new_observations = []
     unknown_count = 0
     for observation in observations:
         earliest = ct_timestamp(observation["earliest_ct_entry_utc"])
-        if earliest is None:
+        earliest_day = observation.get("earliest_ct_entry_date")
+        if earliest is not None:
+            is_new = earliest > since
+        elif earliest_day is not None and earliest_day != cutoff_day:
+            is_new = earliest_day > cutoff_day
+        else:
             unknown_count += 1
-        elif earliest > since:
+            continue
+        if is_new:
             new_observations.append(observation)
+    total = result["unique_subdomains"]
+    truncated = bool(result.get("provider_sample_limited")) or (total is not None and total > len(observations))
+    available = result["status"] == "observed"
+    compared = unknown_count < len(observations) or (not observations and not truncated)
+    if available and compared:
+        state = "observed"
+        request.state.es_key = row
+    else:
+        state = "unknown"
+        request.state.es_unmetered_key = row
+    provider_details = {name: result[name] for name in ("provider_error", "fallback_source", "fallback_error") if name in result}
+    coverage = "unavailable" if not available else (
+        "partial" if truncated or unknown_count or result.get("coverage") else "provider_sample")
     return ok({"domain": domain, "since": iso_ts, "since_utc": since.isoformat(),
+               "status": state, "coverage": coverage, **provider_details,
                "new_subdomains": [item["subdomain"] for item in new_observations], "count": len(new_observations),
                "new_subdomain_observations": new_observations, "evaluated_subdomains": len(observations),
-               "unknown_timestamp_count": unknown_count, "truncated": result["unique_subdomains"] > len(observations),
+               "unknown_timestamp_count": unknown_count, "truncated": truncated,
                "timestamp_source": result["timestamp_source"],
-               "note": "Compared the earliest dated CT entries in the returned crt.sh results. Undated names cannot be classified."})
+               "note": "Compared CT entry times and dates in the provider sample. Same-day date-only and undated names are uncertain."})
 
 @app.get("/v1/certs/{domain}/tls-posture")
 async def tls_posture(request: Request, domain: str, authpair: tuple = Depends(auth_dep)):
@@ -369,45 +420,72 @@ async def tls_posture(request: Request, domain: str, authpair: tuple = Depends(a
     info["weak_signal"] = info.get("days_remaining") is not None and info["days_remaining"] < 21
     return ok(info)
 
+def _existing_watch(c, row, domain, email):
+    account = c.execute(
+        """SELECT k.tier,lower(trim(coalesce(a.email,k.email,''))) AS email
+           FROM api_keys k LEFT JOIN verified_free_accounts a ON a.principal_hash=k.key_hash
+           WHERE k.key_hash=? AND k.active=1 AND coalesce(a.credential_hash,k.key_hash)=?""",
+        (row["key_hash"], row["credential_hash"]),
+    ).fetchone()
+    if account is None:
+        raise HTTPException(401, detail={"error": "invalid_key"})
+    if not email or email != account["email"]:
+        raise HTTPException(403, detail={"error": "watch_email_mismatch",
+                                         "message": "Use the email address associated with this API key."})
+    existing = c.execute(
+        "SELECT baseline_count FROM watches WHERE owner_key_hash=? AND domain=? AND active=1",
+        (row["key_hash"], domain),
+    ).fetchone()
+    if existing is not None:
+        return existing["baseline_count"]
+    count = c.execute("SELECT COUNT(*) FROM watches WHERE owner_key_hash=? AND active=1",
+                      (row["key_hash"],)).fetchone()[0]
+    limit = tier_limits(account)["domains"]
+    if count >= limit:
+        raise HTTPException(402, detail={"error": "watch_quota_free" if account["tier"] == "free" else "watch_quota",
+                                         "limit": limit, "upgrade": "https://edge-compliance-node.org/#pricing"})
+    return None
+
+
 @app.post("/v1/watches")
 async def add_watch(request: Request, authpair: tuple = Depends(auth_dep)):
-    row, rem = authpair; request.state.es_key = row
-    body = await request.json()
-    email = (body.get("email") or "").strip().lower()
-    domain = (body.get("domain") or "").strip().lower()
-    if "@" not in email or not re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", domain):
+    row, _ = authpair
+    body = await json_object(request, max_bytes=2048)
+    try:
+        domain = domain_name(body.get("domain"))
+    except ValueError:
+        raise HTTPException(400, detail={"error": "invalid_domain"}) from None
+    email = body.get("email")
+    if not isinstance(email, str) or not 1 <= len(email.strip()) <= 254 or "@" not in email:
         raise HTTPException(400, detail={"error": "invalid", "need": "email + domain"})
-    cnt = conn().execute("SELECT COUNT(*) c FROM watches WHERE email=? AND active=1",
-                         (email,)).fetchone()["c"]
-    if cnt >= tier_limits(row)["domains"] and row["tier"] == "free":
-        raise HTTPException(402, detail={"error": "watch_quota_free",
-            "message": "Free tier caps at 3 watched domains", "upgrade": "https://edge-compliance-node.org/#pricing"})
-    with conn() as c:
-        c.execute("INSERT INTO watches(email,domain,created_utc,active) VALUES(?,?,?,1)",
-                  (email, domain, datetime.now(timezone.utc).isoformat(timespec="seconds")))
-    # establish baseline immediately
-    base = await run_async(summarize, domain)
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    for sd in base.get("subdomains", [])[:100]:
-        with _LOCK, conn() as c:
-            c.execute("INSERT INTO cert_log(domain,subdomain,first_seen_utc,discovered_utc) "
-                      "SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM cert_log WHERE domain=? AND subdomain=?)",
-                      (domain, sd, now, now, domain, sd))
-    return ok({"watching": domain, "baseline_subdomains": len(base.get("subdomains", [])),
+    email = email.strip().lower()
+    with closing(conn()) as c:
+        count = _existing_watch(c, row, domain, email)
+    status = "existing"
+    if count is None:
+        try:
+            base = await run_async(summarize_inventory, domain)
+        except CTProviderError:
+            raise HTTPException(503, detail={"error": "watch_baseline_unavailable"}) from None
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with closing(conn()) as c, c:
+            c.execute("BEGIN IMMEDIATE")
+            count = _existing_watch(c, row, domain, email)
+            if count is None:
+                count = len(base["subdomains"])
+                c.execute("""INSERT INTO watches(email,domain,created_utc,active,last_baseline,owner_key_hash,baseline_count)
+                             VALUES(?,?,?,1,?,?,?)""", (email, domain, now, now, row["key_hash"], count))
+                c.executemany("""INSERT INTO cert_log(domain,subdomain,first_seen_utc,discovered_utc)
+                                 SELECT ?,?,?,? WHERE NOT EXISTS (
+                                     SELECT 1 FROM cert_log WHERE domain=? AND subdomain=?)""",
+                              [(domain, name, now, now, domain, name) for name in base["subdomains"]])
+                status = "created"
+    request.state.es_key = row
+    return ok({"watching": domain, "baseline_subdomains": count, "status": status,
                "alerts_when": "new subdomain appears in CT log"})
 
-@app.post("/keys/self-serve")
-async def self_serve(request: Request):
-    _selfserve_ip_guard(request, conn() if callable(conn) else conn)
-    try: body = await request.json()
-    except Exception: body = {}
-    email = (body.get("email") or "").strip().lower()
-    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
-        raise HTTPException(400, detail={"error": "invalid_email"})
-    key = issue_key(tier="free", label=f"self-serve:{email}", email=email)
-    record_inv(source="comp", ext=f"free:{email}", tier="free", email=email, payload={})
-    return {"ok": True, "data": {"api_key": key, "tier": "free",
-        "quota": TIERS["free"]["monthly_quota"], "docs": "https://edge-compliance-node.org/docs"}}
+from verified_signup_routes import signup_router
+app.include_router(signup_router(_verified_keys, "edgescope"))
 
 @app.post("/checkout/{tier}")
 async def checkout(tier: str):
@@ -422,6 +500,7 @@ async def checkout(tier: str):
         "success_url": "https://edge-compliance-node.org/thanks?session_id={CHECKOUT_SESSION_ID}",
         "cancel_url": "https://edge-compliance-node.org/#pricing",
         "client_reference_id": tier,
+        "metadata[oa_product]": "edgescope",
         "line_items[0][quantity]": "1",
         "line_items[0][price_data][currency]": "eur",
         "line_items[0][price_data][unit_amount]": str(amt*100),
@@ -441,56 +520,22 @@ async def pay_redirect(tier: str):
     j = await checkout(tier)
     return RedirectResponse(j["data"]["checkout_url"], status_code=303)
 
+_CHECKOUT_AMOUNTS = {tier: euros * 100 for tier, euros in TIER_PRICES_EUR.items()}
+
 @app.get("/thanks", response_class=HTMLResponse)
-async def thanks(request: Request, session_id: str = ""):
-    sk = os.environ.get("STRIPE_SECRET_KEY", "")
-    if session_id and sk:
-        import httpx as _hx
-        async with _hx.AsyncClient(timeout=30) as cli:
-            r = await cli.get(f"https://api.stripe.com/v1/checkout/sessions/{session_id}",
-                              headers={"Authorization": f"Bearer {sk}"})
-        if r.status_code == 200:
-            sess = r.json()
-            if sess.get("payment_status") == "paid":
-                email = (sess.get("customer_details") or {}).get("email", "")
-                tier = sess.get("client_reference_id", "watchdog")
-                key = issue_key(tier=tier, label=f"stripe:{sess['id']}", email=email)
-                record_inv(source="stripe", ext=sess["id"], tier=tier, email=email,
-                           payload={**sess, "_issued_key": key})
-                import html as _h
-                return (f"<h2>You're in! 🛰️</h2><p>Tier: <b>{_h.escape(tier)}</b></p>"
-                        f"<p>Your API key:</p><pre style='font-size:18px'>{_h.escape(key)}</pre>"
-                        f"<p>Docs: <a href='/docs'>edge-compliance-node.org/docs</a></p>")
-    return "<h2>Thanks!</h2><p>Key delivery in progress. Email support@edge-compliance-node.org if nothing in 10 min.</p>"
+async def thanks(session_id: str = ""):
+    return await stripe_checkout.thank_you(conn, "edgescope", _CHECKOUT_AMOUNTS, "es_",
+        "email", session_id, os.environ.get("STRIPE_SECRET_KEY", ""),
+        '<p>If you already saved your key, keep using it. Contact support@market-insight-global.com for order assistance.</p>')
 
 @app.post("/webhooks/stripe")
 async def stripe_webhook(request: Request):
-    import hashlib, hmac as _hm
-    payload = await request.body()
-    sig = request.headers.get("Stripe-Signature", "")
-    secret = os.environ.get("ES_STRIPE_WEBHOOK_SECRET", "")
-    if secret and sig:
-        parts = dict(p.split("=", 1) for p in sig.split(",") if "=" in p)
-        calc = _hm.new(secret.encode(), f"{parts.get('t','')}.".encode() + payload, hashlib.sha256).hexdigest()
-        if not _hm.compare_digest(calc, parts.get("v1", "")):
-            return JSONResponse(status_code=400, content={"ok": False, "error": "bad_signature"})
-    try: ev = json.loads(payload)
-    except Exception: return JSONResponse(status_code=400, content={"ok": False, "error": "bad_json"})
-    et = ev.get("type", ""); ob = (ev.get("data") or {}).get("object") or {}
-    if et == "checkout.session.completed" and ob.get("payment_status") == "paid":
-        ext = ob.get("id", "")
-        if invoice_seen(ext): return {"ok": True, "data": {"duplicate": True}}
-        email = (ob.get("customer_details") or {}).get("email", "")
-        tier = ob.get("client_reference_id", "watchdog")
-        key = issue_key(tier=tier, label=f"stripe:{ext}", email=email)
-        record_inv(source="stripe", ext=ext, tier=tier, email=email, payload={**ob, "_issued_key": key})
-        print(f"[billing] EdgeScope PAID {tier} by {email}", flush=True)
-    return {"ok": True, "data": {"ignored": et}}
+    event = await stripe_checkout.read_event(request, os.environ.get("ES_STRIPE_WEBHOOK_SECRET", ""))
+    return await asyncio.to_thread(stripe_checkout.webhook_reply, event, conn, "edgescope", _CHECKOUT_AMOUNTS)
 
 @app.get("/admin/stats", include_in_schema=False)
 async def admin_stats(creds: HTTPBasicCredentials | None = Depends(HTTPBasic(auto_error=False))):
-    if creds is None or not (creds.username == ADMIN_USER and creds.password == ADMIN_PASS):
-        raise HTTPException(401, detail={"error": "admin_auth_required"}, headers={"WWW-Authenticate": "Basic realm=es-admin"})
+    require_admin(creds, ADMIN_USER, ADMIN_PASS)
     with conn() as c:
         return ok({"watches_active": c.execute("SELECT COUNT(*) c FROM watches WHERE active=1").fetchone()["c"],
                    "domains_audited": c.execute("SELECT COUNT(*) c FROM audits").fetchone()["c"],
@@ -507,40 +552,7 @@ def bundle_page():
 
 @app.post("/checkout/bundle", include_in_schema=True)
 async def checkout_bundle():
-    """Bundle = all four products at discounted rate. Stripe one-session sub with line items per product."""
-    import httpx as _hx
-    sk = os.environ.get("STRIPE_SECRET_KEY", "")
-    line_items = [
-        ("MIG Professional", "500k financial data calls/mo", 7900),
-        ("DropRadar Desk", "5k domain intel calls/mo", 9900),
-        ("BreachWatch Shield", "2.5k exposure audit calls/mo", 7900),
-        ("EdgeScope SOC", "250 domains CT radar", 9900),
-    ]
-    subtotal = sum(p[2] for p in line_items)  # 35600 = 356 eur
-    bundle_price = 13500  # €135
-    # We charge bundle_price as single line item; product_data describes bundle.
-    form = {
-        "mode": "subscription",
-        "success_url": "https://market-insight-global.com/thanks?session_id={CHECKOUT_SESSION_ID}",
-        "cancel_url": "https://market-insight-global.com/bundle",
-        "client_reference_id": "infrastructure_bundle",
-        "line_items[0][quantity]": "1",
-        "line_items[0][price_data][currency]": "eur",
-        "line_items[0][price_data][unit_amount]": str(bundle_price),
-        "line_items[0][price_data][recurring][interval]": "month",
-        "line_items[0][price_data][product_data][name]": "Open Agents Infrastructure Bundle",
-        "line_items[0][price_data][product_data][description]": "MIG Pro + DropRadar Desk + BreachWatch Shield + EdgeScope SOC — all four APIs",
-    }
-    async with _hx.AsyncClient(timeout=30) as cli:
-        r = await cli.post("https://api.stripe.com/v1/checkout/sessions", data=form,
-                           headers={"Authorization": f"Bearer {sk}"})
-    if r.status_code >= 400:
-        raise HTTPException(502, detail={"error": "stripe_error", "body": r.text[:200]})
-    ss = r.json()
-    return {"ok": True, "data": {"checkout_url": ss["url"], "session_id": ss["id"],
-                                  "bundle_price_eur": bundle_price/100,
-                                  "individual_total_eur": subtotal/100,
-                                  "savings_eur": (subtotal-bundle_price)/100}}
+    raise HTTPException(410, detail={"error": "checkout_unavailable"})
 
 # --------------------------- landing --------------------------------------
 STATIC = BASE_DIR / "static"
@@ -554,17 +566,31 @@ def docs(): return (STATIC / "es_docs.html").read_text()
 
 
 
+@app.get("/assets/open-agents-receipt-v1.schema.json", include_in_schema=False)
+def evidence_receipt_schema():
+    return Response((STATIC / "open-agents-receipt-v1.schema.json").read_bytes(), media_type="application/schema+json",
+                    headers={"Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"})
+
+
+@app.get("/assets/open-agents-evidence-v1.zip", include_in_schema=False)
+def evidence_kit_download():
+    return Response((STATIC / "open-agents-evidence-v1.zip").read_bytes(), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="open-agents-evidence-v1.zip"',
+                             "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"})
+
+
 # ---- MCP streamable-HTTP transport (/mcp and /v1/mcp) ----
 import sys as _sys
-_sys.path.insert(0, "/home/hermes/apps/_shared")
-from mcp_transport import build_mcp_router, _proxy, format_tool_path
+_sys.path.insert(0, str(_RUNTIME))
+from mcp_transport import build_mcp_router, _proxy, email_signup_help, format_tool_path
+from _shared_mirror import monthly_quota
 from _shared_mirror import domain_lookalike, release_proof, serving_asset, wordpress_presence
 
 domain_lookalike.prepare()
 
 
 _MCP_PORT = 8804
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.12.0', 'Certificate Transparency inventory, TLS and release proof, WordPress presence, header monitoring, reachability, domain lookalikes, and homepage script inventory, comparison and drift replay.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.15.3', 'Certificate Transparency inventory, TLS and release proof, WordPress presence, header monitoring, reachability, domain lookalikes, and homepage script inventory, comparison and drift replay.')
 
 from _shared_mirror import script_compare, script_inventory
 
@@ -605,14 +631,24 @@ def _mcp_handler(tool, args, caller_key):
             filled[k] = spec_["default"]
     path = format_tool_path(tool["path"], filled)
     out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=caller_key,
-                 payload=filled if tool["body"] else None)
+                 payload=filled if tool["body"] else None,
+                 **({"capture_errors": True} if tool["name"] in ("esc_script_inventory", "esc_script_drift") else {}))
     return out.get("data", out) if isinstance(out, dict) else out
 
 _build_tools = [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"],
                  "caller_bound": True, "handler": (lambda arguments, caller_key, t=t: _mcp_handler(t, arguments, caller_key))} for t in _MCP_TOOL_TABLE]
+_build_tools.append({
+    "name": "esc_quota_status", "description": monthly_quota.DESCRIPTION, "inputSchema": monthly_quota.SCHEMA,
+    "caller_bound": True,
+    "handler": lambda arguments, caller_key: monthly_quota.receipt(
+        arguments, caller_key, _verified_keys, TIERS,
+    ),
+})
+_MCP_MANIFEST = json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text())
+_KEY_SIGNUP_HELP = email_signup_help(_MCP_MANIFEST["server"]["auth"]["free_key_signup"])
 app.include_router(build_mcp_router(
     _MCP_NAME, _MCP_VER, _MCP_DESC, _MCP_PORT, _build_tools,
-    manifest=json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text()),
+    manifest=_MCP_MANIFEST, signup_help=_KEY_SIGNUP_HELP,
 ))
 
 
@@ -629,13 +665,14 @@ def _registry_auth():
     return Response(content=_REGISTRY_AUTH + "\n", media_type="text/plain")
 # ---- SEO: sitemap.xml + robots.txt (shared module) ----
 import sys as _sse
-_sse.path.insert(0, "/home/hermes/apps/_shared")
+_sse.path.insert(0, str(_RUNTIME))
 from _shared_mirror.ct_spotter import CertSpotterSource, read_key
 from _shared_mirror.edge_tools import CTProviderError, EDGE_PAGE, fetch_crt_live, fetch_crt_sh, limit_inventory, observe_inventory
 from _shared_mirror.public_utility import Observations, PublicBudget, domain_name, json_object, mount_public_utilities
 
 _certspotter = CertSpotterSource(read_key())
 _ct_observations = Observations(capacity=64, parallel=3)
+_ct_delta_budget = PublicBudget()
 _public_ct_observations = Observations(capacity=64, parallel=2)
 
 _site_observations = Observations(parallel=3)
@@ -645,22 +682,40 @@ _asset_pilot = BASE_DIR / "deploy" / "oaf01"
 
 @app.get(serving_asset.ASSET_PATH, include_in_schema=False)
 def oaf01_demo_asset():
+    return _pilot_file("served.js", serving_asset.MAX_ASSET_BYTES, "application/javascript")
+
+
+@app.get(serving_asset.PAGE_PATH, include_in_schema=False)
+def oau01_demo_page():
+    return _pilot_file("served.html", serving_asset.MAX_PAGE_BYTES, "text/html")
+
+
+@app.get("/assets/oau01-{name}.js", include_in_schema=False)
+def oau01_demo_asset(name: str):
+    filename = f"oau01-{name}.js"
+    if not serving_asset.PAGE_ASSET.fullmatch("/assets/" + filename):
+        raise HTTPException(404, detail="No pilot asset is deployed.")
+    return _pilot_file(filename, serving_asset.MAX_ASSET_BYTES, "application/javascript")
+
+
+def _pilot_file(filename, max_bytes, media_type):
     try:
-        with (_asset_pilot / "served.js").open("rb") as source:
-            asset = source.read(serving_asset.MAX_ASSET_BYTES + 1)
+        with (_asset_pilot / filename).open("rb") as source:
+            asset = source.read(max_bytes + 1)
     except FileNotFoundError:
         raise HTTPException(404, detail="No pilot asset is deployed.") from None
-    if not 1 <= len(asset) <= serving_asset.MAX_ASSET_BYTES:
+    if not 1 <= len(asset) <= max_bytes:
         raise HTTPException(503, detail="The pilot asset is unavailable.")
-    return Response(asset, media_type="application/javascript",
+    return Response(asset, media_type=media_type,
                     headers={"Cache-Control": "public, max-age=45, no-transform",
                              "X-Content-Type-Options": "nosniff"})
 
 
-async def _observe_site(domain, key_hash, observer):
-    _site_budget.spend(key_hash)
+async def _observe_site(domain, row, observer):
+    _site_budget.spend(row["key_hash"])
+    credential = row["credential_hash"]
     return await _site_observations.get(
-        (observer, key_hash, domain), lambda: asyncio.to_thread(observer, domain, key_hash),
+        (observer, credential, domain), lambda: asyncio.to_thread(observer, domain, credential),
         cache_if=lambda _: False,
     )
 
@@ -675,9 +730,9 @@ async def release_proof_check(request: Request, authpair: tuple = Depends(auth_d
         domain, ref, status, days, headers = release_proof.request_values(body)
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
-    snapshot = await _observe_site(domain, row["key_hash"], release_proof.observe)
-    request.state.es_key = row
-    return ok(release_proof.receipt(domain, ref, status, days, headers, snapshot))
+    snapshot = await _observe_site(domain, row, release_proof.observe)
+    result = release_proof.receipt(domain, ref, status, days, headers, snapshot)
+    return ownership_result(request, row, result)
 
 
 @app.post("/v1/releases/serving-asset", description=serving_asset.DESCRIPTION,
@@ -686,23 +741,23 @@ async def release_proof_check(request: Request, authpair: tuple = Depends(auth_d
 async def serving_asset_check(request: Request, authpair: tuple = Depends(auth_dep)):
     row, _ = authpair
     try:
-        artifact, bundle = serving_asset.request_values(
+        artifact, bundle, path, commit = serving_asset.request_values(
             await json_object(request, max_bytes=serving_asset.MAX_BODY_BYTES),
         )
     except RecursionError:
         raise HTTPException(400, detail="Invalid provenance request.") from None
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
-    key_hash = row["key_hash"]
+    key_hash, credential = row["key_hash"], row["credential_hash"]
     _site_budget.spend(key_hash)
-    claim = (hashlib.sha256(artifact).digest(), hashlib.sha256(bundle.encode("utf-8")).digest())
+    claim = (path, commit, hashlib.sha256(artifact).digest(), hashlib.sha256(bundle.encode("utf-8")).digest())
     result = await _site_observations.get(
-        (serving_asset.observe, key_hash, claim),
-        lambda: asyncio.to_thread(serving_asset.observe, _asset_pilot, key_hash, artifact, bundle),
+        (serving_asset.observe, credential, claim),
+        lambda: asyncio.to_thread(serving_asset.observe, _asset_pilot, credential, artifact, bundle,
+                                  expected_path=path, source_commit=commit),
         cache_if=lambda _: False,
     )
-    request.state.es_key = row
-    return ok(result)
+    return ownership_result(request, row, result)
 
 
 @app.post("/v1/releases/rollout-replay", description=rollout_replay.DESCRIPTION,
@@ -731,9 +786,8 @@ async def wordpress_presence_check(request: Request, authpair: tuple = Depends(a
         domain = release_proof.owner_hostname(body["domain"])
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
-    result = await _observe_site(domain, row["key_hash"], wordpress_presence.observe)
-    request.state.es_key = row
-    return ok(result)
+    result = await _observe_site(domain, row, wordpress_presence.observe)
+    return ownership_result(request, row, result)
 
 
 @app.post("/v1/sites/https-header-monitor", description=header_monitor.DESCRIPTION,
@@ -747,7 +801,7 @@ async def https_header_monitor(request: Request, authpair: tuple = Depends(auth_
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
     key_hash = row["key_hash"]
-    snapshot = await _observe_site(domain, key_hash, header_monitor.observe)
+    snapshot = await _observe_site(domain, row, header_monitor.observe)
     try:
         result = await asyncio.to_thread(
             header_monitor.record, conn, key_hash, TIERS[row["tier"]]["domains"],
@@ -755,8 +809,7 @@ async def https_header_monitor(request: Request, authpair: tuple = Depends(auth_
         )
     except header_monitor.InactiveKey:
         raise HTTPException(403, detail={"error": "key_disabled"}) from None
-    request.state.es_key = row
-    return ok(result)
+    return ownership_result(request, row, result)
 
 
 @app.post("/v1/sites/reachability", description=reachability.DESCRIPTION,
@@ -783,15 +836,17 @@ async def site_reachability(request: Request, authpair: tuple = Depends(auth_dep
         if forget:
             result = await asyncio.to_thread(reachability.forget, conn, key_hash, domain)
         else:
-            sample = await _observe_site(domain, key_hash, reachability.observe)
+            sample = await _observe_site(domain, row, reachability.observe)
             result = await asyncio.to_thread(
                 reachability.record, conn, key_hash, TIERS[row["tier"]]["domains"], domain, sample,
             )
             result["network_change"] = network_context.change(prior_network, sample["network"])
     except reachability.InactiveKey:
         raise HTTPException(403, detail={"error": "key_disabled"}) from None
-    request.state.es_key = row
-    return ok(result)
+    if forget:
+        request.state.es_key = row
+        return ok(result)
+    return ownership_result(request, row, result)
 
 
 @app.post("/v1/domains/lookalike", description=domain_lookalike.DESCRIPTION,
@@ -802,14 +857,13 @@ async def domain_lookalike_check(request: Request, authpair: tuple = Depends(aut
     body = await json_object(request, max_bytes=4096)
     try:
         reference, candidate, candidate_domain = await asyncio.to_thread(domain_lookalike.request_values, body)
-        authorization = await _observe_site(reference, row["key_hash"], domain_lookalike.authorize)
+        authorization = await _observe_site(reference, row, domain_lookalike.authorize)
         result = await asyncio.to_thread(domain_lookalike.compare, reference, candidate, candidate_domain, authorization)
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
     except domain_lookalike.ComparisonUnavailable as error:
         raise HTTPException(503, detail=str(error)) from None
-    request.state.es_key = row
-    return ok(result)
+    return ownership_result(request, row, result)
 
 
 async def _public_subdomains(domain, body):
@@ -819,7 +873,7 @@ async def _public_subdomains(domain, body):
 
 _public_paths = mount_public_utilities(
     app, origin="https://edge-compliance-node.org", brand="EdgeScope",
-    contact="support@edge-compliance-node.org", static=STATIC,
+    contact="support@market-insight-global.com", static=STATIC,
     pages={"/subdomain-finder": {**EDGE_PAGE, "read": _public_subdomains}},
 )
 
@@ -828,14 +882,33 @@ _SEO_INFO = _msr(app, 'edgescope', extra_paths=_public_paths)
 
 
 
+async def _script_capture_body(request):
+    try:
+        return await json_object(request, max_bytes=script_inventory.MAX_BODY_BYTES)
+    except HTTPException as error:
+        if error.status_code != 413:
+            raise
+        raise HTTPException(413, detail={"error": "capture_request_too_large",
+            "limit_bytes": script_inventory.MAX_BODY_BYTES,
+            "retry": "Retry with a smaller JSON request."}) from None
+
+
+@app.get("/demo/script-drift")
+def script_drift_demo():
+    from _shared_mirror import script_demo
+    return ok(script_demo.run())
+
+
 @app.post("/v1/sites/script-inventory", description=script_inventory.DESCRIPTION,
           openapi_extra={"requestBody": {"required": True, "content": {
               "application/json": {"schema": script_inventory.SCHEMA}}}})
 async def supplied_script_inventory(request: Request, authpair: tuple = Depends(auth_dep)):
     row, _ = authpair
-    body = await json_object(request, max_bytes=script_inventory.MAX_BODY_BYTES)
+    body = await _script_capture_body(request)
     try:
         result = await asyncio.to_thread(script_inventory.receipt, body)
+    except script_inventory.CaptureTooLarge as error:
+        raise HTTPException(413, detail=error.detail) from None
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
     request.state.es_key = row
@@ -868,12 +941,14 @@ async def supplied_script_inventory_compare(request: Request, authpair: tuple = 
 async def supplied_script_drift(request: Request, authpair: tuple = Depends(auth_dep)):
     row, _ = authpair
     try:
-        body = await json_object(request, max_bytes=script_inventory.MAX_BODY_BYTES)
+        body = await _script_capture_body(request)
         domain, action, captured = script_drift.request_values(body)
+    except script_inventory.CaptureTooLarge as error:
+        raise HTTPException(413, detail=error.detail) from None
     except (ValueError, RecursionError) as error:
         raise HTTPException(400, detail=str(error)) from None
     owner = row["key_hash"]
-    authorization = await _observe_site(domain, owner, script_drift.authorize)
+    authorization = await _observe_site(domain, row, script_drift.authorize)
     prefix = {"domain": domain, "authorization": authorization, "evidence": "supplied_static_html"}
     if authorization["status"] != "verified" or action == "authorize":
         state = "authorized" if authorization["status"] == "verified" else (
@@ -894,5 +969,4 @@ async def supplied_script_drift(request: Request, authpair: tuple = Depends(auth
             raise HTTPException(403, detail={"error": "key_disabled"}) from None
         except ValueError as error:
             raise HTTPException(400, detail=str(error)) from None
-    request.state.es_key = row
-    return ok({**prefix, **result})
+    return ownership_result(request, row, {**prefix, **result}, proof_only=(action == "authorize"))
