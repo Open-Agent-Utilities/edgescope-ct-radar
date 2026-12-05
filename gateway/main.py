@@ -28,8 +28,10 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, HTMLResponse, JSONResponse, RedirectResponse, PlainTextResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from starlette.concurrency import run_in_threadpool
 
-from _shared_mirror import header_monitor, network_context, reachability, script_drift
+from _shared_mirror import ct_watch, header_monitor, network_context, reachability, script_drift
+from _shared_mirror.public_utility import PublicBudget
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 DB_PATH = os.environ.get("ES_DB_PATH", str(BASE_DIR / "data" / "edgescope.db"))
@@ -44,9 +46,10 @@ if not INGEST_TOKEN_FILE.exists():
 _INGEST_TOKEN = INGEST_TOKEN_FILE.read_text().strip()
 
 TIERS = {"free": {"monthly_quota": 30, "domains": 3, "cron_hours": 24},
-         "watchdog": {"monthly_quota": 1000, "domains": 25, "cron_hours": 1},
-         "soc": {"monthly_quota": 5000, "domains": 250, "cron_hours": 0.1}}
+         "watchdog": {"monthly_quota": 1000, "domains": 25, "cron_hours": 24},
+         "soc": {"monthly_quota": 5000, "domains": 250, "cron_hours": 24}}
 TIER_PRICES_EUR = {"watchdog": 29, "soc": 99}
+_CHECKOUT_AMOUNTS = {tier: euros * 100 for tier, euros in TIER_PRICES_EUR.items()}
 
 NEWS_FEEDS = []  # not used for edgescope; reserved
 CRT_URL = "https://crt.sh/?q=%.{d}&output=json"
@@ -63,7 +66,11 @@ if not _RUNTIME.is_dir():
 _sb.path.insert(0, str(_RUNTIME))
 from branding import mount_brand_routes
 import quota_admission, stripe_checkout
+import paid_access
 from gateway_guard import require_admin
+from portfolio_stats import PortfolioStats
+
+_paid_access = paid_access.PaidAccess(os.environ.get("STRIPE_SECRET_KEY", ""), _CHECKOUT_AMOUNTS)
 mount_brand_routes(app, 'edgescope')
 
 
@@ -102,6 +109,8 @@ def migrate():
         c.execute(script_drift.CREATE_STATE)
         c.execute(script_drift.CREATE_EVENTS)
         c.execute(script_drift.CREATE_INDEX)
+        for statement in ct_watch.TABLES:
+            c.execute(statement)
         c.commit()
         c.execute("BEGIN IMMEDIATE")
         watch_columns = {row["name"] for row in c.execute("PRAGMA table_info(watches)")}
@@ -159,14 +168,28 @@ def invoice_seen(ext):
 async def auth_dep(request: Request, authorization: str | None = Header(default=None)):
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, detail={"error": "missing_api_key", **_KEY_SIGNUP_HELP})
-    row = lookup_key(authorization.partition(" ")[2].strip())
+    raw = authorization.partition(" ")[2].strip()
+    row = lookup_key(raw)
     if row is None: raise HTTPException(401, detail={"error": "invalid_api_key"})
     if not row["active"]: raise HTTPException(403, detail={"error": "key_disabled"})
+    paid_until = None
+    if row["tier"] != "free":
+        try:
+            paid_until = await run_in_threadpool(_paid_access.require, conn, row)
+        except paid_access.InactiveSubscription:
+            raise HTTPException(403, detail={"error": "subscription_inactive"}) from None
+        except paid_access.BillingUnavailable:
+            raise HTTPException(503, detail={"error": "billing_unavailable"}) from None
+        current = lookup_key(raw)
+        if current is None or not current["active"] or current["tier"] != row["tier"]:
+            raise HTTPException(403, detail={"error": "key_disabled"})
     hold = quota_admission.admit(conn, row["key_hash"], TIERS[row["tier"]]["monthly_quota"])
     if hold is None:
         raise HTTPException(429, detail={"error": "quota_exceeded",
             "upgrade": "https://edge-compliance-node.org/#pricing"})
     request.state.quota_hold = hold
+    if paid_until is not None and _paid_access.clock() >= paid_until:
+        raise HTTPException(403, detail={"error": "subscription_inactive"})
     return row, hold.prior_remaining
 
 @app.middleware("http")
@@ -420,72 +443,134 @@ async def tls_posture(request: Request, domain: str, authpair: tuple = Depends(a
     info["weak_signal"] = info.get("days_remaining") is not None and info["days_remaining"] < 21
     return ok(info)
 
-def _existing_watch(c, row, domain, email):
-    account = c.execute(
-        """SELECT k.tier,lower(trim(coalesce(a.email,k.email,''))) AS email
-           FROM api_keys k LEFT JOIN verified_free_accounts a ON a.principal_hash=k.key_hash
-           WHERE k.key_hash=? AND k.active=1 AND coalesce(a.credential_hash,k.key_hash)=?""",
-        (row["key_hash"], row["credential_hash"]),
-    ).fetchone()
-    if account is None:
-        raise HTTPException(401, detail={"error": "invalid_key"})
-    if not email or email != account["email"]:
-        raise HTTPException(403, detail={"error": "watch_email_mismatch",
-                                         "message": "Use the email address associated with this API key."})
-    existing = c.execute(
-        "SELECT baseline_count FROM watches WHERE owner_key_hash=? AND domain=? AND active=1",
-        (row["key_hash"], domain),
-    ).fetchone()
-    if existing is not None:
-        return existing["baseline_count"]
-    count = c.execute("SELECT COUNT(*) FROM watches WHERE owner_key_hash=? AND active=1",
-                      (row["key_hash"],)).fetchone()[0]
-    limit = tier_limits(account)["domains"]
-    if count >= limit:
-        raise HTTPException(402, detail={"error": "watch_quota_free" if account["tier"] == "free" else "watch_quota",
-                                         "limit": limit, "upgrade": "https://edge-compliance-node.org/#pricing"})
-    return None
-
-
-@app.post("/v1/watches")
-async def add_watch(request: Request, authpair: tuple = Depends(auth_dep)):
-    row, _ = authpair
-    body = await json_object(request, max_bytes=2048)
-    try:
-        domain = domain_name(body.get("domain"))
-    except ValueError:
-        raise HTTPException(400, detail={"error": "invalid_domain"}) from None
-    email = body.get("email")
-    if not isinstance(email, str) or not 1 <= len(email.strip()) <= 254 or "@" not in email:
-        raise HTTPException(400, detail={"error": "invalid", "need": "email + domain"})
-    email = email.strip().lower()
-    with closing(conn()) as c:
-        count = _existing_watch(c, row, domain, email)
-    status = "existing"
-    if count is None:
-        try:
-            base = await run_async(summarize_inventory, domain)
-        except CTProviderError:
-            raise HTTPException(503, detail={"error": "watch_baseline_unavailable"}) from None
-        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        with closing(conn()) as c, c:
-            c.execute("BEGIN IMMEDIATE")
-            count = _existing_watch(c, row, domain, email)
-            if count is None:
-                count = len(base["subdomains"])
-                c.execute("""INSERT INTO watches(email,domain,created_utc,active,last_baseline,owner_key_hash,baseline_count)
-                             VALUES(?,?,?,1,?,?,?)""", (email, domain, now, now, row["key_hash"], count))
-                c.executemany("""INSERT INTO cert_log(domain,subdomain,first_seen_utc,discovered_utc)
-                                 SELECT ?,?,?,? WHERE NOT EXISTS (
-                                     SELECT 1 FROM cert_log WHERE domain=? AND subdomain=?)""",
-                              [(domain, name, now, now, domain, name) for name in base["subdomains"]])
-                status = "created"
-    request.state.es_key = row
-    return ok({"watching": domain, "baseline_subdomains": count, "status": status,
-               "alerts_when": "new subdomain appears in CT log"})
-
-from verified_signup_routes import signup_router
+from verified_signup_routes import SENDER, _mail_token, signup_router
 app.include_router(signup_router(_verified_keys, "edgescope"))
+_ct_mail_token = _mail_token()
+_ct_watch_task = None
+_ct_watch_budget = PublicBudget()
+_ct_watch_budget_lock = threading.Lock()
+
+
+def _spend_ct_watch(owner):
+    with _ct_watch_budget_lock:
+        _ct_watch_budget.spend(owner)
+
+
+def _ct_eligible(watch):
+    with ct_watch.transaction(conn) as db:
+        subscriber = ct_watch.mailbox(db, watch["owner"], watch["recipient"])
+    if subscriber is None:
+        return "verified_email_required"
+    try:
+        _paid_access.require(conn, subscriber)
+    except paid_access.InactiveSubscription:
+        return "subscription_inactive"
+    except paid_access.BillingUnavailable:
+        return "billing_unavailable"
+    return "verified"
+
+
+def _ct_send(email, domain, names, tag):
+    return ct_watch.send_alert(_ct_mail_token, SENDER, email, domain, names, tag)
+
+
+async def _ct_watch_loop():
+    import logging
+
+    while True:
+        await asyncio.sleep(ct_watch.SLEEP)
+        try:
+            await asyncio.to_thread(ct_watch.run, conn, _ct_eligible, _ct_send)
+        except Exception as error:
+            logging.getLogger("uvicorn.error").warning("EdgeScope CT watch tick failed: %s", type(error).__name__)
+
+
+@app.on_event("startup")
+async def start_ct_watch():
+    global _ct_watch_task
+    if _ct_mail_token and _ct_watch_task is None:
+        _ct_watch_task = asyncio.create_task(_ct_watch_loop())
+
+
+@app.on_event("shutdown")
+async def stop_ct_watch():
+    global _ct_watch_task
+    if _ct_watch_task is not None:
+        _ct_watch_task.cancel()
+        try:
+            await _ct_watch_task
+        except asyncio.CancelledError:
+            pass
+        _ct_watch_task = None
+
+
+def _ct_runner_ready():
+    return _ct_watch_task is not None and not _ct_watch_task.done()
+
+
+def _ct_actor(raw):
+    actor = lookup_key(raw)
+    if actor is None or not actor["active"]:
+        raise ToolProxyError("invalid_api_key")
+    return actor
+
+
+def _ct_action(actor, domain, action, consent, email, mailbox_key=None):
+    owner = actor["key_hash"]
+    ready = _ct_runner_ready()
+    if action in ("status", "remove"):
+        with ct_watch.transaction(conn, write=action == "remove") as db:
+            if not ct_watch.live_credential(db, actor):
+                raise ToolProxyError("invalid_api_key")
+            if action == "remove":
+                change = db.execute("DELETE FROM ct_watches WHERE owner=? AND domain=?", (owner, domain))
+                return {"domain": domain, "status": "removed" if change.rowcount else "not_registered"}
+            return ct_watch.receipt(domain, ct_watch.select(db, owner, domain), ready)
+    if not consent:
+        return {"domain": domain, "status": "email_opt_in_required"}
+    if not ready:
+        return {"domain": domain, "status": "scheduler_unavailable"}
+    companion = None
+    if actor["tier"] == "free":
+        recipient = owner
+    elif mailbox_key:
+        companion = _ct_actor(mailbox_key)
+        recipient = companion["key_hash"]
+    else:
+        with ct_watch.transaction(conn) as db:
+            watch = ct_watch.select(db, owner, domain)
+        recipient = watch["recipient"] if watch else None
+    with ct_watch.transaction(conn) as db:
+        subscriber = ct_watch.mailbox(db, owner, recipient)
+    if subscriber is None or (email is not None and email.strip().lower() != subscriber["email"]):
+        return {"domain": domain, "status": "verified_email_required"}
+    state = _ct_eligible({"owner": owner, "recipient": recipient})
+    if state != "verified":
+        return {"domain": domain, "status": state}
+    proof = ct_watch.ownership(owner, domain)
+    if proof["status"] != "verified":
+        return {"domain": domain, **proof}
+    return ct_watch.enroll(conn, actor, domain, recipient, TIERS, int(time.time()), companion=companion)
+
+
+@app.post("/v1/watches", description=ct_watch.DESCRIPTION,
+          openapi_extra={"requestBody": {"required": True, "content": {
+              "application/json": {"schema": ct_watch.SCHEMA}}}})
+async def ct_watch_action(request: Request, authorization: str | None = Header(default=None)):
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, detail={"error": "missing_api_key", **_KEY_SIGNUP_HELP})
+    try:
+        actor = _ct_actor(authorization.partition(" ")[2].strip())
+        args = ct_watch.values(await json_object(request, max_bytes=2048))
+        if args[1] == "register":
+            _spend_ct_watch(actor["key_hash"])
+        companion = request.headers.get("X-EdgeScope-Verified-Key")
+        return ok(await run_in_threadpool(_ct_action, actor, *args, companion))
+    except ToolProxyError:
+        raise HTTPException(401, detail={"error": "invalid_api_key"}) from None
+    except (ValueError, RecursionError):
+        raise HTTPException(400, detail={"error": "invalid_arguments"}) from None
+
 
 @app.post("/checkout/{tier}")
 async def checkout(tier: str):
@@ -494,8 +579,8 @@ async def checkout(tier: str):
     if not amt: raise HTTPException(404, detail={"error": "unknown_tier", "valid": list(TIER_PRICES_EUR)})
     sk = os.environ.get("STRIPE_SECRET_KEY", "")
     names = {"watchdog": "EdgeScope Watchdog", "soc": "EdgeScope SOC"}
-    desc = {"watchdog": "25 watched domains, hourly CT checks, email alerts",
-            "soc": "250 domains, 5-min checks, webhook alerts, DFS-grade posture reports"}
+    desc = {"watchdog": "Up to 25 verified-domain watches, daily CT sampling and email alerts",
+            "soc": "Up to 250 verified-domain watches, daily CT sampling and email alerts"}
     form = {"mode": "subscription",
         "success_url": "https://edge-compliance-node.org/thanks?session_id={CHECKOUT_SESSION_ID}",
         "cancel_url": "https://edge-compliance-node.org/#pricing",
@@ -520,24 +605,42 @@ async def pay_redirect(tier: str):
     j = await checkout(tier)
     return RedirectResponse(j["data"]["checkout_url"], status_code=303)
 
-_CHECKOUT_AMOUNTS = {tier: euros * 100 for tier, euros in TIER_PRICES_EUR.items()}
+def _claim_checkout_key(session_id):
+    payment, paid_until = _paid_access.checkout_payment(session_id)
+    with closing(conn()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if _paid_access.clock() >= paid_until:
+            raise paid_access.InactiveSubscription
+        return stripe_checkout.claim_key(db, payment, "es_", "email"), payment[1]
+
 
 @app.get("/thanks", response_class=HTMLResponse)
 async def thanks(session_id: str = ""):
-    return await stripe_checkout.thank_you(conn, "edgescope", _CHECKOUT_AMOUNTS, "es_",
-        "email", session_id, os.environ.get("STRIPE_SECRET_KEY", ""),
-        '<p>If you already saved your key, keep using it. Contact support@market-insight-global.com for order assistance.</p>')
+    try:
+        key, tier = await run_in_threadpool(_claim_checkout_key, session_id)
+    except paid_access.BillingUnavailable:
+        return HTMLResponse("<h2>Billing verification is temporarily unavailable</h2><p>Please try again shortly.</p>",
+                            status_code=503, headers=stripe_checkout.NO_STORE)
+    except paid_access.InactiveSubscription:
+        key = None
+    if key:
+        return HTMLResponse(f"<h2>Save your API key</h2><p>Tier: {tier}</p><pre>{key}</pre>",
+                            headers=stripe_checkout.NO_STORE)
+    return HTMLResponse("<h2>Thanks for your order</h2>"
+                        "<p>If you already saved your key, keep using it. Contact support@market-insight-global.com "
+                        "for order assistance.</p>", headers=stripe_checkout.NO_STORE)
+
 
 @app.post("/webhooks/stripe")
 async def stripe_webhook(request: Request):
     event = await stripe_checkout.read_event(request, os.environ.get("ES_STRIPE_WEBHOOK_SECRET", ""))
     return await asyncio.to_thread(stripe_checkout.webhook_reply, event, conn, "edgescope", _CHECKOUT_AMOUNTS)
 
-@app.get("/admin/stats", include_in_schema=False)
+@app.get("/admin/operational-stats", include_in_schema=False)
 async def admin_stats(creds: HTTPBasicCredentials | None = Depends(HTTPBasic(auto_error=False))):
     require_admin(creds, ADMIN_USER, ADMIN_PASS)
     with conn() as c:
-        return ok({"watches_active": c.execute("SELECT COUNT(*) c FROM watches WHERE active=1").fetchone()["c"],
+        return ok({"watches_active": c.execute("SELECT COUNT(*) c FROM ct_watches").fetchone()["c"],
                    "domains_audited": c.execute("SELECT COUNT(*) c FROM audits").fetchone()["c"],
                    "subdomains_logged": c.execute("SELECT COUNT(*) c FROM cert_log").fetchone()["c"],
                    "paid": c.execute("SELECT COUNT(*) c FROM invoices WHERE source='stripe'").fetchone()["c"],
@@ -582,17 +685,18 @@ def evidence_kit_download():
 # ---- MCP streamable-HTTP transport (/mcp and /v1/mcp) ----
 import sys as _sys
 _sys.path.insert(0, str(_RUNTIME))
-from mcp_transport import build_mcp_router, _proxy, email_signup_help, format_tool_path
+from mcp_transport import _proxy, email_signup_help, format_tool_path, ToolProxyError
+from portfolio_mcp_transport import build_mcp_router
 from _shared_mirror import monthly_quota
-from _shared_mirror import domain_lookalike, release_proof, serving_asset, wordpress_presence
+from _shared_mirror import domain_lookalike, pq_release, release_proof, serving_asset, wordpress_presence
 
 domain_lookalike.prepare()
 
 
 _MCP_PORT = 8804
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.15.3', 'Certificate Transparency inventory, TLS and release proof, WordPress presence, header monitoring, reachability, domain lookalikes, and homepage script inventory, comparison and drift replay.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.17.2', 'Certificate Transparency inventory and scheduled watch, TLS and release proof, WordPress presence, header monitoring, reachability, domain lookalikes, and homepage script inventory, comparison and drift replay.')
 
-from _shared_mirror import script_compare, script_inventory
+from _shared_mirror import script_compare, script_demo, script_inventory
 
 from _shared_mirror import rollout_replay
 
@@ -601,19 +705,19 @@ _MCP_TOOL_TABLE = [
      "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
     {"name": 'esc_tls', "description": 'Live TLS posture of a hostname', "method": 'GET', "path": '/v1/certs/{domain}/tls-posture',
      "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
-    {"name": "esc_release_proof", "description": release_proof.DESCRIPTION, "method": "POST",
+    {"name": "esc_release_proof", "description": release_proof.DESCRIPTION + " Requires DNS TXT proof for your hostname. EdgeScope’s demo host is preauthorized.", "method": "POST",
      "path": "/v1/releases/proof", "schema": release_proof.SCHEMA, "body": True},
-    {"name": "esc_serving_asset", "description": serving_asset.DESCRIPTION, "method": "POST",
+    {"name": "esc_serving_asset", "description": serving_asset.DESCRIPTION + " The fixed EdgeScope pilot hostname is preauthorized.", "method": "POST",
      "path": "/v1/releases/serving-asset", "schema": serving_asset.SCHEMA, "body": True},
     {"name": "esc_rollout_replay", "description": rollout_replay.DESCRIPTION, "method": "POST",
      "path": "/v1/releases/rollout-replay", "schema": rollout_replay.SCHEMA, "body": True},
-    {"name": "esc_wordpress_presence", "description": wordpress_presence.DESCRIPTION, "method": "POST",
+    {"name": "esc_wordpress_presence", "description": wordpress_presence.DESCRIPTION + " Requires DNS TXT proof for your hostname. EdgeScope’s demo host is preauthorized.", "method": "POST",
      "path": "/v1/sites/wordpress-presence", "schema": wordpress_presence.SCHEMA, "body": True},
-    {"name": "esc_header_monitor", "description": header_monitor.DESCRIPTION, "method": "POST",
+    {"name": "esc_header_monitor", "description": header_monitor.DESCRIPTION + " Requires DNS TXT proof for your hostname. EdgeScope’s demo host is preauthorized.", "method": "POST",
      "path": "/v1/sites/https-header-monitor", "schema": header_monitor.SCHEMA, "body": True},
-    {"name": "esc_reachability", "description": reachability.DESCRIPTION, "method": "POST",
+    {"name": "esc_reachability", "description": reachability.DESCRIPTION + " Requires DNS TXT proof to measure your hostname. EdgeScope’s demo host is preauthorized.", "method": "POST",
      "path": "/v1/sites/reachability", "schema": reachability.SCHEMA, "body": True},
-    {"name": "esc_domain_lookalike", "description": domain_lookalike.DESCRIPTION, "method": "POST",
+    {"name": "esc_domain_lookalike", "description": domain_lookalike.DESCRIPTION + " Requires DNS TXT proof for your reference domain. EdgeScope’s demo host is preauthorized.", "method": "POST",
      "path": "/v1/domains/lookalike", "schema": domain_lookalike.SCHEMA, "body": True},
     {"name": "esc_script_inventory", "description": script_inventory.DESCRIPTION, "method": "POST",
      "path": "/v1/sites/script-inventory", "schema": script_inventory.SCHEMA, "body": True},
@@ -637,18 +741,74 @@ def _mcp_handler(tool, args, caller_key):
 
 _build_tools = [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"],
                  "caller_bound": True, "handler": (lambda arguments, caller_key, t=t: _mcp_handler(t, arguments, caller_key))} for t in _MCP_TOOL_TABLE]
+
+
+def _quota_status(arguments, caller_key):
+    if arguments:
+        raise ToolProxyError("invalid_arguments")
+    key = lookup_key(caller_key)
+    paid_until = None
+    if key is not None and key["active"] and key["tier"] != "free":
+        try:
+            paid_until = _paid_access.require(conn, key)
+        except paid_access.InactiveSubscription:
+            raise ToolProxyError("subscription_inactive") from None
+        except paid_access.BillingUnavailable:
+            raise ToolProxyError("billing_unavailable") from None
+    receipt = monthly_quota.receipt(arguments, caller_key, _verified_keys, TIERS)
+    if paid_until is not None and _paid_access.clock() >= paid_until:
+        raise ToolProxyError("subscription_inactive")
+    return receipt
+
+
 _build_tools.append({
     "name": "esc_quota_status", "description": monthly_quota.DESCRIPTION, "inputSchema": monthly_quota.SCHEMA,
     "caller_bound": True,
-    "handler": lambda arguments, caller_key: monthly_quota.receipt(
-        arguments, caller_key, _verified_keys, TIERS,
-    ),
+    "handler": _quota_status,
+})
+def _ct_watch_mcp(arguments, caller_key):
+    actor = _ct_actor(caller_key)
+    args = ct_watch.values(arguments)
+    if args[1] == "register":
+        try:
+            _spend_ct_watch(actor["key_hash"])
+        except HTTPException:
+            raise ToolProxyError("rate_limited", {"error": "rate_limited", "retry_after_seconds": 60}) from None
+    return _ct_action(actor, *args)
+
+
+_build_tools.append({"name": "esc_ct_watch", "description": ct_watch.DESCRIPTION, "inputSchema": ct_watch.SCHEMA,
+                     "caller_bound": True, "handler": _ct_watch_mcp})
+
+def _script_drift_demo_mcp(arguments, caller_key):
+    if arguments:
+        raise ToolProxyError("invalid_arguments")
+    key = _ct_actor(caller_key)
+    try:
+        with _demo_budget_lock:
+            _demo_budget.spend(key["key_hash"])
+    except HTTPException:
+        raise ToolProxyError("rate_limited", {"error": "rate_limited", "retry_after_seconds": 60}) from None
+    return script_demo.run()
+
+
+_demo_budget_lock = threading.Lock()
+_demo_budget = PublicBudget()
+_build_tools.append({
+    "name": "esc_script_drift_demo",
+    "description": "Try script drift on supplied synthetic HTML. Uses no monthly calls and requires no DNS proof.",
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    "caller_bound": True,
+    "handler": _script_drift_demo_mcp,
 })
 _MCP_MANIFEST = json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text())
 _KEY_SIGNUP_HELP = email_signup_help(_MCP_MANIFEST["server"]["auth"]["free_key_signup"])
+_PORTFOLIO_STATS = PortfolioStats(DB_PATH, "edgescope", lookup_key)
+app.include_router(_PORTFOLIO_STATS.router())
 app.include_router(build_mcp_router(
     _MCP_NAME, _MCP_VER, _MCP_DESC, _MCP_PORT, _build_tools,
     manifest=_MCP_MANIFEST, signup_help=_KEY_SIGNUP_HELP,
+    lookup_key=lookup_key, portfolio_stats=_PORTFOLIO_STATS,
 ))
 
 
@@ -668,7 +828,7 @@ import sys as _sse
 _sse.path.insert(0, str(_RUNTIME))
 from _shared_mirror.ct_spotter import CertSpotterSource, read_key
 from _shared_mirror.edge_tools import CTProviderError, EDGE_PAGE, fetch_crt_live, fetch_crt_sh, limit_inventory, observe_inventory
-from _shared_mirror.public_utility import Observations, PublicBudget, domain_name, json_object, mount_public_utilities
+from _shared_mirror.public_utility import Observations, domain_name, json_object, mount_public_utilities
 
 _certspotter = CertSpotterSource(read_key())
 _ct_observations = Observations(capacity=64, parallel=3)
@@ -725,13 +885,17 @@ async def _observe_site(domain, row, observer):
               "application/json": {"schema": release_proof.SCHEMA}}}})
 async def release_proof_check(request: Request, authpair: tuple = Depends(auth_dep)):
     row, _ = authpair
-    body = await json_object(request, max_bytes=8192)
     try:
+        body = await json_object(request, max_bytes=8192)
         domain, ref, status, days, headers = release_proof.request_values(body)
+        pq_baseline = pq_release.baseline_value(body["pq"]) if "pq" in body else None
+    except RecursionError:
+        raise HTTPException(400, detail="Invalid release proof request.") from None
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
-    snapshot = await _observe_site(domain, row, release_proof.observe)
-    result = release_proof.receipt(domain, ref, status, days, headers, snapshot)
+    observer = release_proof.observe_pq if "pq" in body else release_proof.observe
+    snapshot = await _observe_site(domain, row, observer)
+    result = release_proof.receipt(domain, ref, status, days, headers, snapshot, pq_baseline=pq_baseline)
     return ownership_result(request, row, result)
 
 
@@ -895,7 +1059,6 @@ async def _script_capture_body(request):
 
 @app.get("/demo/script-drift")
 def script_drift_demo():
-    from _shared_mirror import script_demo
     return ok(script_demo.run())
 
 

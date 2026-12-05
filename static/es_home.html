@@ -29,6 +29,16 @@ ul.feat{list-style:none;font-size:14px;margin-top:10px}
 ul.feat li{padding:3px 0;border-top:1px dashed var(--line)}
 .btn{display:inline-block;padding:8px 14px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600;margin-top:10px;background:#cff3f3;color:#056464}
 footer{border-top:1px solid var(--line);margin-top:52px;padding:18px 0;color:#5c7c7c;font-size:13px}
+
+.mcp-setup{max-width:100%;margin:1.75rem 0}
+.mcp-setup h2{margin:0 0 .45rem}
+.mcp-setup details{margin:.5rem 0}
+.mcp-setup details p{margin:.4rem 0}
+.mcp-setup summary{cursor:pointer;font-weight:600;min-height:28px}
+.mcp-setup pre,.mcp-call pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.mcp-setup pre code,.mcp-call pre code{padding:0;background:transparent;color:inherit}
+.mcp-url{overflow-wrap:anywhere}
+.mcp-compatible{margin-top:.65rem}
 </style></head>
 <body>
 <header><div class="wrap" style="display:flex;justify-content:space-between;align-items:center;padding:0">
@@ -37,9 +47,58 @@ footer{border-top:1px solid var(--line);margin-top:52px;padding:18px 0;color:#5c
 <a href="/subdomain-finder">Subdomain finder</a></nav>
 </div></header>
 <main class="wrap">
-<h1>See every certificate the world issues for your domain.</h1>
-<p class="sub">Continuous Certificate Transparency monitoring. New subdomain appears? Cert for forgotten staging server issued? You'll know — via API, digest, or webhook. Built for security teams and the agents defending them.</p>
+<h1>Watch for new subdomains in Certificate Transparency</h1>
+<p class="sub">Sample CT names for an owned domain daily. Get an email when the watch first observes a new name. Read watch status and TLS evidence through REST or MCP.</p>
 <p><a class="cta" href="/docs#get-access">Get a free API key</a><span class="badge">no card needed</span></p>
+<p class="mcp-compatible">Works with Claude, Cursor and other MCP clients.</p>
+
+<section class="mcp-setup" aria-labelledby="connect-agent">
+  <h2 id="connect-agent">Connect your agent</h2>
+  <p>MCP URL <code class="mcp-url">https://edge-compliance-node.org/mcp</code></p>
+  <p>Replace <code>YOUR_KEY</code> with your free API key.</p>
+  <details>
+    <summary>Claude Code</summary>
+    <p>Run this command in your terminal.</p>
+    <pre tabindex="0"><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp --header &quot;Authorization: Bearer YOUR_KEY&quot;</code></pre>
+  </details>
+  <details>
+    <summary>Cursor</summary>
+    <p>Add this server to your Cursor <code>mcp.json</code>.</p>
+    <pre tabindex="0"><code>{
+  &quot;mcpServers&quot;: {
+    &quot;edgescope&quot;: {
+      &quot;url&quot;: &quot;https://edge-compliance-node.org/mcp&quot;,
+      &quot;headers&quot;: {
+        &quot;Authorization&quot;: &quot;Bearer YOUR_KEY&quot;
+      }
+    }
+  }
+}</code></pre>
+  </details>
+  <details>
+    <summary>Claude Desktop</summary>
+    <p>With Node.js installed, add this server to <code>claude_desktop_config.json</code> and restart Claude Desktop.</p>
+    <pre tabindex="0"><code>{
+  &quot;mcpServers&quot;: {
+    &quot;edgescope&quot;: {
+      &quot;command&quot;: &quot;npx&quot;,
+      &quot;args&quot;: [
+        &quot;-y&quot;,
+        &quot;mcp-remote&quot;,
+        &quot;https://edge-compliance-node.org/mcp&quot;,
+        &quot;--header&quot;,
+        &quot;Authorization:${AUTH_HEADER}&quot;
+      ],
+      &quot;env&quot;: {
+        &quot;AUTH_HEADER&quot;: &quot;Bearer YOUR_KEY&quot;
+      }
+    }
+  }
+}</code></pre>
+  </details>
+  
+</section>
+
 
 <h2>Sample</h2>
 <pre>
@@ -54,9 +113,8 @@ GET /v1/certs/acme.com/new-since/2026-11-01T00:00:00Z
 <h2>Signals we surface</h2>
 <table>
 <tr><th>Signal</th><th>Why it matters</th></tr>
-<tr><td>New subdomain appears in CT log</td><td>New service you didn't know about, or attacker-issued cert for phishing</td></tr>
-<tr><td>Cert chain earliest expiry</td><td>Predict expiration before browsers warn users</td></tr>
-<tr><td>Issuer change</td><td>Possible migration or compromise indicator</td></tr>
+<tr><td>New name in a CT sample</td><td>A hostname to review when a service or certificate appears</td></tr>
+<tr><td>Certificate issuer and expiry</td><td>Check the certificate served by a hostname</td></tr>
 <tr><td>TLS posture on :443</td><td>Days-until-expiry, expiring-soon flag</td></tr>
 <tr><td>Forgotten staging/vpn/legacy subdomains</td><td>Common entry points attackers love</td></tr>
 </table>
@@ -64,14 +122,16 @@ GET /v1/certs/acme.com/new-since/2026-11-01T00:00:00Z
 <h2 id="pricing">Pricing</h2>
 <div class="grid">
 <div class="card"><h3>Scout</h3><div class="price">€0</div>
-<ul class="feat"><li>30 API calls/mo</li><li>Watch up to 3 domains</li><li>Daily-refresh cached CT data</li></ul></div>
+<ul class="feat"><li>30 API calls/mo</li><li>Watch up to 3 domains</li><li>Daily CT sampling</li><li>Email alerts</li></ul></div>
 <div class="card hl"><h3>Watchdog</h3><div class="price">€29</div><div class="per" style="color:#5c7c7c;font-size:13px">per month</div>
-<ul class="feat"><li>1,000 calls/mo</li><li>Watch up to 25 domains</li><li>Hourly CT checks</li><li>Email alerts</li></ul>
+<ul class="feat"><li>1,000 calls/mo</li><li>Watch up to 25 domains</li><li>Daily CT sampling</li><li>Email alerts</li></ul>
 <a class="btn" href="#" onclick="buy('watchdog');return false">Choose Watchdog</a></div>
 <div class="card"><h3>SOC</h3><div class="price">€99</div><div class="per" style="color:#5c7c7c;font-size:13px">per month</div>
-<ul class="feat"><li>5,000 calls/mo</li><li>Watch up to 250 domains</li><li>Webhook alerts</li><li>Deep posture reports</li></ul>
+<ul class="feat"><li>5,000 calls/mo</li><li>Watch up to 250 domains</li><li>Daily CT sampling</li><li>Email alerts</li></ul>
 <a class="btn" href="#" onclick="buy('soc');return false">Choose SOC</a></div>
 </div>
+
+<p>Daily sampling targets one completed check per day. Email alerts require DNS proof and a verified inbox. <a href="/docs#ct-watch">Set up a CT watch</a>.</p>
 
 <h2>Built for agents</h2>
 <p>MCP manifest at <code>/.well-known/mcp-manifest.json</code>. Structured quota errors with upgrade URLs.
@@ -81,7 +141,9 @@ Plain JSON everywhere. Per-call economics friendly to automated workflows.</p>
 EdgeScope · operated by Open Agents · support@market-insight-global.com<br>
 Data derived from public Certificate Transparency logs. Not affiliated with crt.sh or Google.
 © 2026 Open Agents
- <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></footer>
+ <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a><br>
+<a href="https://serverdex.io/server/org-edge-compliance-node-edgescope-ct-radar?utm_source=badge"><img src="https://serverdex.io/brand/badge.svg" alt="EdgeScope listed on Serverdex" width="123" height="40" loading="lazy"></a>
+</footer>
 </main>
 <script>
 async function buy(t){const el=event.target;el.textContent='Redirecting…';

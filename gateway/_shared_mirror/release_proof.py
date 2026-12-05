@@ -15,6 +15,7 @@ import subprocess
 from threading import Event, Timer
 from urllib.parse import urlencode
 
+from . import pq_release
 from .public_utility import domain_name, utc_now
 
 
@@ -30,7 +31,7 @@ HEADERS = (
     "x-frame-options", "x-release-revision",
 )
 
-DESCRIPTION = "Verify HTTPS, certificate validity and expected response headers on an authorized host. Returns a dated release receipt."
+DESCRIPTION = "Verify HTTPS, certificate validity and expected response headers on an authorized host. Optionally compare negotiated TLS key exchange to a saved observation."
 SCHEMA = {
     "type": "object",
     "required": ["domain"],
@@ -44,6 +45,7 @@ SCHEMA = {
             "type": "object", "additionalProperties": False, "maxProperties": 5,
             "properties": {header: {"type": "string", "maxLength": 512} for header in HEADERS},
         },
+        "pq": pq_release.SCHEMA,
     },
 }
 
@@ -183,10 +185,11 @@ def _public_ipv6(value):
     return None
 
 
-def public_address(domain, *, allow_ipv6=False):
+def public_address(domain, *, allow_ipv6=False, stable_ipv4=False):
     ipv4 = dns_answers(domain, "A")
     # A recursive ANSWER can include the A target of the requested alias.
-    address = next((address for _, value in ipv4 or [] if (address := _public_ipv4(value))), None)
+    addresses = (address for _, value in ipv4 or [] if (address := _public_ipv4(value)))
+    address = min(addresses, default=None) if stable_ipv4 else next(addresses, None)
     if address:
         return address, None
     if allow_ipv6:
@@ -284,19 +287,30 @@ def https_observation(domain, address, *, read_response=_release_response, diagn
                            "http": "http_response_unavailable"}[phase]
 
 
-def observe(domain, key_hash, *, read_response=_release_response):
+def observe(domain, key_hash, *, read_response=_release_response, post_quantum=False):
     scope = authorize_host(domain, key_hash)
     base = {"authorization": scope, "tls": None, "http": None}
     if scope["status"] != "verified":
+        if post_quantum:
+            base["pq"] = pq_release.observation(domain, unavailable=scope.get("reason", "authorization_required"))
         return {**base, "observed_utc": utc_now()}
-    address, reason = public_address(domain)
+    address, reason = public_address(domain, stable_ipv4=True) if post_quantum else public_address(domain)
     if not address:
+        if post_quantum:
+            base["pq"] = pq_release.observation(domain, unavailable=reason)
         return {**base, "reason": reason, "observed_utc": utc_now()}
     tls, http, reason = https_observation(domain, address, read_response=read_response)
-    return {**base, "tls": tls, "http": http, "reason": reason, "observed_utc": utc_now()}
+    snapshot = {**base, "tls": tls, "http": http, "reason": reason, "observed_utc": utc_now()}
+    if post_quantum:
+        snapshot["pq"] = pq_release.observation(domain, address)
+    return snapshot
 
 
-def receipt(domain, release_ref, status, days, expected_headers, observation):
+def observe_pq(domain, key_hash):
+    return observe(domain, key_hash, post_quantum=True)
+
+
+def receipt(domain, release_ref, status, days, expected_headers, observation, *, pq_baseline=None):
     authorization = observation["authorization"]
     tls = observation["tls"]
     http = observation["http"]
@@ -328,10 +342,15 @@ def receipt(domain, release_ref, status, days, expected_headers, observation):
         outcome = "fail"
     else:
         outcome = "pass"
-    return {"domain": domain, "release_ref": release_ref, "observed_utc": observation["observed_utc"],
+    result = {"domain": domain, "release_ref": release_ref, "observed_utc": observation["observed_utc"],
             "request": {"method": "GET", "path": "/", "port": 443},
             "status": outcome, "reason": observation.get("reason") or authorization.get("reason"),
             "authorization": authorization, "tls": tls,
             "certificate_check": {"minimum_days": days, "matched": expiry_check},
             "http": {"status": http["status"] if http else None, "expected_status": status, "matched": http_check},
             "headers": header_checks}
+    if "pq" in observation:
+        evidence = observation["pq"]
+        result["post_quantum"] = {"observation": evidence, "comparison": (
+            pq_release.comparison(pq_baseline, evidence) if pq_baseline is not None else None)}
+    return result

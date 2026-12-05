@@ -1,13 +1,13 @@
 {
   "name": "edgescope-ct-radar",
-  "description": "Certificate Transparency inventory, TLS and release proof, WordPress presence, header monitoring, reachability, domain lookalikes, and homepage script inventory, comparison and drift replay.",
+  "description": "Certificate Transparency inventory and scheduled watch, TLS and release proof, WordPress presence, header monitoring, reachability, domain lookalikes, and homepage script inventory, comparison and drift replay.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://edge-compliance-node.org",
     "auth": {
       "type": "bearer",
       "key_env": "EDGESCOPE_API_KEY",
-      "free_key_signup": "https://edge-compliance-node.org/docs"
+      "free_key_signup": "https://edge-compliance-node.org/docs#get-access"
     },
     "url": "https://edge-compliance-node.org/mcp"
   },
@@ -44,7 +44,7 @@
     },
     {
       "name": "esc_release_proof",
-      "description": "Verify HTTPS, certificate validity and expected response headers on an authorized host. Returns a dated release receipt.",
+      "description": "Verify HTTPS, certificate validity and expected response headers on an authorized host. Optionally compare negotiated TLS key exchange to a saved observation. Requires DNS TXT proof for your hostname. EdgeScope’s demo host is preauthorized.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -111,13 +111,115 @@
                 "maxLength": 512
               }
             }
+          },
+          "pq": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Capture negotiated TLS key exchange. Optionally compare to a prior observation saved by the caller.",
+            "properties": {
+              "baseline": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "domain",
+                  "peer_ipv4",
+                  "vantage",
+                  "profile",
+                  "client_version",
+                  "client_build_sha256",
+                  "observed_utc",
+                  "protocol",
+                  "group",
+                  "status",
+                  "reason"
+                ],
+                "properties": {
+                  "domain": {
+                    "type": "string",
+                    "maxLength": 253
+                  },
+                  "peer_ipv4": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 15,
+                    "format": "ipv4"
+                  },
+                  "vantage": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "profile": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "client_version": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 32
+                  },
+                  "client_build_sha256": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "observed_utc": {
+                    "type": "string",
+                    "format": "date-time",
+                    "maxLength": 32
+                  },
+                  "protocol": {
+                    "enum": [
+                      "TLSv1.3",
+                      null
+                    ]
+                  },
+                  "group": {
+                    "enum": [
+                      "X25519MLKEM768",
+                      "X25519",
+                      "P-256",
+                      null
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "hybrid_negotiated",
+                      "classical_negotiated",
+                      "unknown"
+                    ]
+                  },
+                  "reason": {
+                    "enum": [
+                      "authorization_required",
+                      "ownership_dns_unavailable",
+                      "address_dns_unavailable",
+                      "no_public_ipv4",
+                      "probe_client_unavailable",
+                      "probe_client_changed",
+                      "probe_timeout",
+                      "handshake_unverified",
+                      "negotiated_group_unavailable",
+                      null
+                    ]
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     {
       "name": "esc_serving_asset",
-      "description": "Verify the fixed EdgeScope pilot asset or demo page script against GitHub Actions provenance.",
+      "description": "Verify the fixed EdgeScope pilot asset or demo page script against GitHub Actions provenance. The fixed EdgeScope pilot hostname is preauthorized.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -395,7 +497,7 @@
     },
     {
       "name": "esc_wordpress_presence",
-      "description": "Check an authorized HTTPS homepage for WordPress and return the public signals behind the result.",
+      "description": "Check an authorized HTTPS homepage for WordPress and return the public signals behind the result. Requires DNS TXT proof for your hostname. EdgeScope’s demo host is preauthorized.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -412,7 +514,7 @@
     },
     {
       "name": "esc_header_monitor",
-      "description": "Save a matching HTTPS header baseline on an authorized host and retest for changes or recovery.",
+      "description": "Save a matching HTTPS header baseline on an authorized host and retest for changes or recovery. Requires DNS TXT proof for your hostname. EdgeScope’s demo host is preauthorized.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -449,7 +551,7 @@
     },
     {
       "name": "esc_reachability",
-      "description": "Check reachability of an authorized HTTPS hostname, identify the failing stage, and link a recovery to an earlier failure.",
+      "description": "Check reachability of an authorized HTTPS hostname, identify the failing stage, and link a recovery to an earlier failure. Requires DNS TXT proof to measure your hostname. EdgeScope’s demo host is preauthorized.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -529,7 +631,7 @@
     },
     {
       "name": "esc_domain_lookalike",
-      "description": "Compare one supplied hostname with an owner-verified registrable domain and explain supported lookalike signals.",
+      "description": "Compare one supplied hostname with an owner-verified registrable domain and explain supported lookalike signals. Requires DNS TXT proof for your reference domain. EdgeScope’s demo host is preauthorized.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -799,6 +901,50 @@
     {
       "name": "esc_quota_status",
       "description": "Read this key's monthly limit, remaining calls, and next UTC reset. Free to call even at zero balance.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "esc_ct_watch",
+      "description": "Enroll, check or remove a daily CT watch for one DNS-authorized domain with a verified email recipient.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "domain"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "type": "string",
+            "maxLength": 231
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "register",
+              "status",
+              "remove"
+            ],
+            "default": "register"
+          },
+          "email_opt_in": {
+            "type": "boolean",
+            "description": "Set true to opt in when enrolling."
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "description": "Optional check against your verified mailbox."
+          }
+        }
+      }
+    },
+    {
+      "name": "esc_script_drift_demo",
+      "description": "Try script drift on supplied synthetic HTML. Uses no monthly calls and requires no DNS proof.",
       "inputSchema": {
         "type": "object",
         "properties": {},
