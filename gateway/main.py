@@ -648,9 +648,9 @@ async def admin_stats(creds: HTTPBasicCredentials | None = Depends(HTTPBasic(aut
 
 
 
-@app.get("/bundle", response_class=HTMLResponse, include_in_schema=False)
+@app.api_route("/bundle", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
 def bundle_page():
-    return (STATIC / "bundle.html").read_text()
+    return HTMLResponse((STATIC / "bundle.html").read_text(), headers={"X-Robots-Tag": "noindex"})
 
 
 @app.post("/checkout/bundle", include_in_schema=True)
