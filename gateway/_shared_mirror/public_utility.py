@@ -146,13 +146,14 @@ def mount_public_utilities(app, *, origin, brand, contact, static, pages):
 <title>{h(title)} | {h(brand)}</title><meta name="description" content="{h(description, quote=True)}">
 <link rel="canonical" href="{h(origin + path, quote=True)}">
 <link rel="stylesheet" href="{stylesheet_url}">{script_tag if script else ''}
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{{"token": "22ab93d73734411f80b3c9e38cd035c1"}}'></script>
 </head><body><a class="skip" href="#main">Skip to content</a>
 <header><div class="frame header"><a class="brand" href="/">{h(brand)}</a><nav aria-label="Primary">{tools}<a href="/docs">API docs</a></nav></div></header>
 <main id="main" class="frame">{body}</main>
 <footer><div class="frame footer"><a href="/">Open Agents · {h(brand)}</a><nav aria-label="Footer"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:{h(contact)}">Contact</a></nav></div></footer>
 </body></html>'''
         return HTMLResponse(markup, headers={
-            "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+            "Content-Security-Policy": "default-src 'none'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self'; connect-src 'self' https://cloudflareinsights.com; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
             "Referrer-Policy": "strict-origin-when-cross-origin",
             "X-Content-Type-Options": "nosniff",
         })

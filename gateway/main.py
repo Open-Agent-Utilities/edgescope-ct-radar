@@ -25,6 +25,7 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.openapi.docs import get_redoc_html
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, HTMLResponse, JSONResponse, RedirectResponse, PlainTextResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
@@ -54,7 +55,17 @@ _CHECKOUT_AMOUNTS = {tier: euros * 100 for tier, euros in TIER_PRICES_EUR.items(
 NEWS_FEEDS = []  # not used for edgescope; reserved
 CRT_URL = "https://crt.sh/?q=%.{d}&output=json"
 
-app = FastAPI(title="EdgeScope CT Radar API", version="1.0.0", docs_url=None)
+app = FastAPI(title="EdgeScope CT Radar API", version="1.0.0", docs_url=None, redoc_url=None)
+
+
+async def redoc_html(request: Request) -> HTMLResponse:
+    root_path = request.scope.get("root_path", "").rstrip("/")
+    page = get_redoc_html(openapi_url=f"{root_path}{app.openapi_url}", title=f"{app.title} - ReDoc")
+    beacon = b'''<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "22ab93d73734411f80b3c9e38cd035c1"}'></script>'''
+    return HTMLResponse(page.body.replace(b"</head>", beacon + b"\n</head>", 1))
+
+
+app.add_route("/redoc", redoc_html, include_in_schema=False)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET","POST"], allow_headers=["*"])
 
 
