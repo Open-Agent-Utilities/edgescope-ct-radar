@@ -27,7 +27,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.openapi.docs import get_redoc_html
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, Response, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from starlette.concurrency import run_in_threadpool
 
@@ -670,6 +670,11 @@ async def admin_stats(creds: HTTPBasicCredentials | None = Depends(HTTPBasic(aut
                    "paid": c.execute("SELECT COUNT(*) c FROM invoices WHERE source='stripe'").fetchone()["c"],
                    "active_keys": c.execute("SELECT COUNT(*) c FROM api_keys WHERE active=1").fetchone()["c"]})
 
+
+
+@app.api_route("/og.png", methods=["GET", "HEAD"], include_in_schema=False)
+def og_image():
+    return FileResponse(STATIC / "og.png", media_type="image/png")
 
 
 @app.api_route("/bundle", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
