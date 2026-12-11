@@ -1066,7 +1066,9 @@ _public_paths = mount_public_utilities(
 )
 
 from _shared_mirror.seo import mount_seo_routes as _msr, audit_pages as _audp
-_SEO_INFO = _msr(app, 'edgescope', extra_paths=_public_paths)
+from content_routes import ContentPaths, content_router
+_SEO_INFO = _msr(app, 'edgescope', extra_paths=ContentPaths(STATIC, _public_paths))
+app.include_router(content_router(STATIC))
 
 
 
