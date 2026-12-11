@@ -1,13 +1,13 @@
 {
   "name": "edgescope-ct-radar",
-  "description": "Certificate Transparency inventory, TLS posture, HTTPS release and serving-asset proof, WordPress presence, header monitoring, reachability with network evidence, domain lookalikes, and homepage script inventory and comparison.",
+  "description": "Certificate Transparency inventory and scheduled watch, TLS and release proof, WordPress presence, header monitoring, reachability, domain lookalikes, and homepage script inventory, comparison and drift replay.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://edge-compliance-node.org",
     "auth": {
       "type": "bearer",
       "key_env": "EDGESCOPE_API_KEY",
-      "free_key_signup": "https://edge-compliance-node.org/docs"
+      "free_key_signup": "https://edge-compliance-node.org/docs#get-access"
     },
     "url": "https://edge-compliance-node.org/mcp"
   },
@@ -16,6 +16,26 @@
       "name": "esc_subdomains",
       "description": "Subdomain inventory from CT logs",
       "inputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "DNS hostname without a scheme, port or path, e.g. example.com."
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      },
+      "title": "List CT Subdomains",
+      "annotations": {
+        "title": "List CT Subdomains",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "outputSchema": {
         "type": "object",
         "properties": {
           "domain": {
@@ -34,6 +54,638 @@
         "type": "object",
         "properties": {
           "domain": {
+            "type": "string",
+            "description": "DNS hostname without a scheme, port or path, e.g. example.com."
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      },
+      "title": "Inspect TLS Posture",
+      "annotations": {
+        "title": "Inspect TLS Posture",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "has_tls": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "has_tls",
+          "status"
+        ]
+      }
+    },
+    {
+      "name": "esc_release_proof",
+      "description": "Verify HTTPS, certificate validity and expected response headers on an authorized host. Optionally compare negotiated TLS key exchange to a saved observation. Requires DNS TXT proof for your hostname. EdgeScope’s demo host is preauthorized.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "domain"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "type": "string",
+            "maxLength": 232,
+            "description": "DNS hostname without a scheme, port or path, e.g. example.com."
+          },
+          "release_ref": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Release label of up to 128 characters, e.g. v1.2.3."
+          },
+          "expected_status": {
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 599,
+            "default": 200,
+            "description": "Expected HTTP status as an integer from 200 to 599, e.g. 200."
+          },
+          "minimum_certificate_days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 90,
+            "default": 0,
+            "description": "Minimum remaining TLS certificate validity in whole days (0–90), e.g. 14."
+          },
+          "expected_headers": {
+            "type": "object",
+            "additionalProperties": false,
+            "maxProperties": 5,
+            "properties": {
+              "cache-control": {
+                "type": "string",
+                "maxLength": 512,
+                "description": "Exact expected cache-control header value, e.g. public, max-age=300."
+              },
+              "content-security-policy": {
+                "type": "string",
+                "maxLength": 512,
+                "description": "Exact expected content-security-policy header value, e.g. default-src 'self'."
+              },
+              "permissions-policy": {
+                "type": "string",
+                "maxLength": 512,
+                "description": "Exact expected permissions-policy header value, e.g. camera=()."
+              },
+              "referrer-policy": {
+                "type": "string",
+                "maxLength": 512,
+                "description": "Exact expected referrer-policy header value, e.g. strict-origin-when-cross-origin."
+              },
+              "strict-transport-security": {
+                "type": "string",
+                "maxLength": 512,
+                "description": "Exact expected strict-transport-security header value, e.g. max-age=31536000."
+              },
+              "x-content-type-options": {
+                "type": "string",
+                "maxLength": 512,
+                "description": "Exact expected x-content-type-options header value, e.g. nosniff."
+              },
+              "x-frame-options": {
+                "type": "string",
+                "maxLength": 512,
+                "description": "Exact expected x-frame-options header value, e.g. DENY."
+              },
+              "x-release-revision": {
+                "type": "string",
+                "maxLength": 512,
+                "description": "Exact expected x-release-revision header value, e.g. v1.2.3."
+              }
+            },
+            "description": "Object of at most five allowlisted headers and exact expected values, e.g. {\"x-release-revision\":\"v1.2.3\"}."
+          },
+          "pq": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Optional object for a post-quantum TLS comparison containing a prior baseline, e.g. {\"baseline\": priorProbeReceipt}.",
+            "properties": {
+              "baseline": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "domain",
+                  "peer_ipv4",
+                  "vantage",
+                  "profile",
+                  "client_version",
+                  "client_build_sha256",
+                  "observed_utc",
+                  "protocol",
+                  "group",
+                  "status",
+                  "reason"
+                ],
+                "properties": {
+                  "domain": {
+                    "type": "string",
+                    "maxLength": 253,
+                    "description": "DNS hostname without a scheme, port or path, e.g. example.com."
+                  },
+                  "peer_ipv4": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 15,
+                    "format": "ipv4",
+                    "description": "IPv4 address captured by the earlier probe, or null, e.g. 192.0.2.10."
+                  },
+                  "vantage": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "Probe vantage label copied verbatim from the receipt, e.g. edgescope_vps."
+                  },
+                  "profile": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "Client probe profile from the earlier result, e.g. tls13-x25519mlkem768-x25519-p256-v1."
+                  },
+                  "client_version": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 32,
+                    "description": "Probe client version string, or null if unknown, e.g. OpenSSL 3.5.0."
+                  },
+                  "client_build_sha256": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "Client build digest from the probe, or null. 64 hexadecimal SHA-256 characters, e.g. a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1."
+                  },
+                  "observed_utc": {
+                    "type": "string",
+                    "format": "date-time",
+                    "maxLength": 32,
+                    "description": "ISO 8601 UTC timestamp, e.g. 2026-10-17T12:00:00Z."
+                  },
+                  "protocol": {
+                    "enum": [
+                      "TLSv1.3",
+                      null
+                    ],
+                    "description": "Negotiated TLS protocol: TLSv1.3 or null, e.g. TLSv1.3."
+                  },
+                  "group": {
+                    "enum": [
+                      "X25519MLKEM768",
+                      "X25519",
+                      "P-256",
+                      null
+                    ],
+                    "description": "Negotiated TLS group: X25519MLKEM768, X25519, P-256 or null, e.g. X25519MLKEM768."
+                  },
+                  "status": {
+                    "enum": [
+                      "hybrid_negotiated",
+                      "classical_negotiated",
+                      "unknown"
+                    ],
+                    "description": "Probe status: hybrid_negotiated, classical_negotiated or unknown, e.g. hybrid_negotiated."
+                  },
+                  "reason": {
+                    "enum": [
+                      "authorization_required",
+                      "ownership_dns_unavailable",
+                      "address_dns_unavailable",
+                      "no_public_ipv4",
+                      "probe_client_unavailable",
+                      "probe_client_changed",
+                      "probe_timeout",
+                      "handshake_unverified",
+                      "negotiated_group_unavailable",
+                      null
+                    ],
+                    "description": "Reason copied from the earlier probe for an unknown result, or null, e.g. probe_timeout."
+                  }
+                },
+                "description": "Earlier post-quantum TLS probe for the same peer and profile, copied verbatim, e.g. post_quantum.observation from the previous proof."
+              }
+            }
+          }
+        }
+      },
+      "title": "Verify HTTPS Release",
+      "annotations": {
+        "title": "Verify HTTPS Release",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string"
+          },
+          "release_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "domain",
+          "release_ref"
+        ]
+      }
+    },
+    {
+      "name": "esc_serving_asset",
+      "description": "Verify the fixed EdgeScope pilot asset or demo page script against GitHub Actions provenance. The fixed EdgeScope pilot hostname is preauthorized.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "artifact_base64",
+          "bundle_json"
+        ],
+        "dependentRequired": {
+          "expected_path": [
+            "source_commit"
+          ],
+          "source_commit": [
+            "expected_path"
+          ]
+        },
+        "properties": {
+          "artifact_base64": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 21848,
+            "description": "Exact JavaScript artifact bytes encoded as standard Base64, e.g. YWxlcnQoMSk7."
+          },
+          "bundle_json": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 32768,
+            "description": "Signed build attestation bundle as JSON text, e.g. the contents of bundle.json from the attestation step."
+          },
+          "expected_path": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^/assets/oau01-[a-z0-9][a-z0-9-]{0,62}\\.js$",
+            "description": "Optional CI-approved JavaScript path /assets/oau01-<slug>.js. Supply source_commit with it, e.g. /assets/oau01-v1.js."
+          },
+          "source_commit": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$",
+            "description": "Full 40-character lowercase hexadecimal Git commit SHA. Supply expected_path with it, e.g. a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1."
+          }
+        }
+      },
+      "title": "Verify Served JavaScript Asset",
+      "annotations": {
+        "title": "Verify Served JavaScript Asset",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain",
+          "status"
+        ]
+      }
+    },
+    {
+      "name": "esc_rollout_replay",
+      "description": "Assess supplied EdgeScope serving-asset receipts through baseline, deployment and optional rollback.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Baseline Sha256",
+            "type": "string",
+            "description": "SHA-256 of the baseline artifact. 64 hexadecimal SHA-256 characters, e.g. a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1."
+          },
+          "candidate_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Candidate Sha256",
+            "type": "string",
+            "description": "SHA-256 of the candidate artifact, different from baseline_sha256, e.g. b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2."
+          },
+          "observations": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "phase": {
+                  "enum": [
+                    "baseline",
+                    "deploy",
+                    "rollback"
+                  ],
+                  "title": "Phase",
+                  "type": "string",
+                  "description": "Rollout phase: baseline, deploy or rollback, e.g. deploy."
+                },
+                "receipt": {
+                  "properties": {
+                    "domain": {
+                      "maxLength": 253,
+                      "title": "Domain",
+                      "type": "string",
+                      "description": "Fixed pilot hostname. Only edge-compliance-node.org is accepted, e.g. edge-compliance-node.org."
+                    },
+                    "path": {
+                      "maxLength": 512,
+                      "title": "Path",
+                      "type": "string",
+                      "description": "Fixed path for the pilot artifact. Only /assets/oaf01-release.js is accepted, e.g. /assets/oaf01-release.js."
+                    },
+                    "vantage": {
+                      "maxLength": 40,
+                      "title": "Vantage",
+                      "type": "string",
+                      "description": "Fixed pilot probe identifier. Only edgescope_vps is accepted, e.g. edgescope_vps."
+                    },
+                    "observed_utc": {
+                      "maxLength": 40,
+                      "title": "Observed Utc",
+                      "type": "string",
+                      "description": "ISO 8601 UTC timestamp, e.g. 2026-10-17T12:00:00Z."
+                    },
+                    "status": {
+                      "enum": [
+                        "pass",
+                        "fail",
+                        "unknown"
+                      ],
+                      "title": "Status",
+                      "type": "string",
+                      "description": "Serving proof verdict: pass, fail or unknown, e.g. pass."
+                    },
+                    "reason": {
+                      "anyOf": [
+                        {
+                          "maxLength": 96,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Reason",
+                      "description": "Optional reason text from the receipt, or null, e.g. artifact_mismatch."
+                    },
+                    "authorization": {
+                      "properties": {
+                        "status": {
+                          "maxLength": 32,
+                          "title": "Status",
+                          "type": "string",
+                          "description": "Status value copied from the original check object, e.g. verified."
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ],
+                      "title": "Check",
+                      "type": "object",
+                      "description": "Authorization check object copied from the receipt, e.g. {\"status\":\"verified\"}."
+                    },
+                    "attestation": {
+                      "properties": {
+                        "status": {
+                          "maxLength": 32,
+                          "title": "Status",
+                          "type": "string",
+                          "description": "Status value copied from the original check object, e.g. verified."
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ],
+                      "title": "Check",
+                      "type": "object",
+                      "description": "Artifact attestation check object, e.g. {\"status\":\"verified\"}."
+                    },
+                    "expected": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "sha256": {
+                              "pattern": "^[a-f0-9]{64}$",
+                              "title": "Sha256",
+                              "type": "string",
+                              "description": "64 hexadecimal SHA-256 characters, e.g. a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1."
+                            }
+                          },
+                          "required": [
+                            "sha256"
+                          ],
+                          "title": "Expected",
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Expected artifact digest object, or null, e.g. {\"sha256\":\"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"}."
+                    },
+                    "tls": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "status": {
+                              "maxLength": 32,
+                              "title": "Status",
+                              "type": "string",
+                              "description": "Status value copied from the original check object, e.g. verified."
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ],
+                          "title": "Check",
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "TLS check object from the receipt, or null, e.g. {\"status\":\"verified\"}."
+                    },
+                    "http": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "status": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "title": "Status",
+                              "description": "Observed HTTP status code as an integer, or null, e.g. 200."
+                            },
+                            "sha256": {
+                              "anyOf": [
+                                {
+                                  "pattern": "^[a-f0-9]{64}$",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "title": "Sha256",
+                              "description": "64 hexadecimal SHA-256 characters, e.g. a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1."
+                            },
+                            "cache_status": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 40,
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "title": "Cache Status",
+                              "description": "HTTP cache status string from the receipt, or null, e.g. HIT."
+                            }
+                          },
+                          "title": "ObservedAsset",
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "HTTP observation object from the receipt, or null, e.g. {\"status\":200,\"cache_status\":\"HIT\"}."
+                    }
+                  },
+                  "required": [
+                    "domain",
+                    "path",
+                    "vantage",
+                    "observed_utc",
+                    "status",
+                    "authorization",
+                    "attestation"
+                  ],
+                  "title": "Receipt",
+                  "type": "object",
+                  "description": "Complete prior serving-asset proof object, e.g. the observation returned by esc_serving_asset for the candidate."
+                }
+              },
+              "required": [
+                "phase",
+                "receipt"
+              ],
+              "title": "Observation",
+              "type": "object"
+            },
+            "maxItems": 12,
+            "minItems": 2,
+            "title": "Observations",
+            "type": "array",
+            "description": "Chronological array of 2–12 observations with phase and serving receipt, e.g. use one baseline receipt followed by one deploy receipt."
+          }
+        },
+        "required": [
+          "baseline_sha256",
+          "candidate_sha256",
+          "observations"
+        ],
+        "title": "Request",
+        "type": "object"
+      },
+      "title": "Replay Asset Rollout",
+      "annotations": {
+        "title": "Replay Asset Rollout",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "receipt_version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "receipt_version"
+        ]
+      }
+    },
+    {
+      "name": "esc_wordpress_presence",
+      "description": "Check an authorized HTTPS homepage for WordPress and return the public signals behind the result. Requires DNS TXT proof for your hostname. EdgeScope’s demo host is preauthorized.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "domain"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "type": "string",
+            "maxLength": 232,
+            "description": "DNS hostname without a scheme, port or path, e.g. example.com."
+          }
+        }
+      },
+      "title": "Check WordPress Presence",
+      "annotations": {
+        "title": "Check WordPress Presence",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
             "type": "string"
           }
         },
@@ -43,124 +695,8 @@
       }
     },
     {
-      "name": "esc_release_proof",
-      "description": "Verify HTTPS, certificate validity and expected response headers on an authorized host. Returns a dated release receipt.",
-      "inputSchema": {
-        "type": "object",
-        "required": [
-          "domain"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "domain": {
-            "type": "string",
-            "maxLength": 232
-          },
-          "release_ref": {
-            "type": "string",
-            "maxLength": 128,
-            "description": "Caller-supplied commit or deployment identifier."
-          },
-          "expected_status": {
-            "type": "integer",
-            "minimum": 200,
-            "maximum": 599,
-            "default": 200
-          },
-          "minimum_certificate_days": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 90,
-            "default": 0
-          },
-          "expected_headers": {
-            "type": "object",
-            "additionalProperties": false,
-            "maxProperties": 5,
-            "properties": {
-              "cache-control": {
-                "type": "string",
-                "maxLength": 512
-              },
-              "content-security-policy": {
-                "type": "string",
-                "maxLength": 512
-              },
-              "permissions-policy": {
-                "type": "string",
-                "maxLength": 512
-              },
-              "referrer-policy": {
-                "type": "string",
-                "maxLength": 512
-              },
-              "strict-transport-security": {
-                "type": "string",
-                "maxLength": 512
-              },
-              "x-content-type-options": {
-                "type": "string",
-                "maxLength": 512
-              },
-              "x-frame-options": {
-                "type": "string",
-                "maxLength": 512
-              },
-              "x-release-revision": {
-                "type": "string",
-                "maxLength": 512
-              }
-            }
-          }
-        }
-      }
-    },
-    {
-      "name": "esc_serving_asset",
-      "description": "Verify the fixed EdgeScope pilot asset against its GitHub Actions attestation and return a dated serving receipt.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "artifact_base64",
-          "bundle_json"
-        ],
-        "properties": {
-          "artifact_base64": {
-            "type": "string",
-            "minLength": 4,
-            "maxLength": 21848,
-            "description": "Base64 of the original, identity-encoded CI asset."
-          },
-          "bundle_json": {
-            "type": "string",
-            "minLength": 2,
-            "maxLength": 32768,
-            "description": "The original single Sigstore provenance bundle as a JSON string."
-          }
-        }
-      }
-    },
-    {
-      "name": "esc_wordpress_presence",
-      "description": "Check an authorized HTTPS homepage for WordPress and return the public signals behind the result.",
-      "inputSchema": {
-        "type": "object",
-        "required": [
-          "domain"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "domain": {
-            "type": "string",
-            "maxLength": 232
-          }
-        }
-      }
-    },
-    {
       "name": "esc_header_monitor",
-      "description": "Save a matching HTTPS header baseline on an authorized host and retest for changes or recovery.",
+      "description": "Save a matching HTTPS header baseline on an authorized host and retest for changes or recovery. Requires DNS TXT proof for your hostname. EdgeScope’s demo host is preauthorized.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -172,7 +708,8 @@
         "properties": {
           "domain": {
             "type": "string",
-            "maxLength": 232
+            "maxLength": 232,
+            "description": "DNS hostname without a scheme, port or path, e.g. example.com."
           },
           "header": {
             "type": "string",
@@ -185,19 +722,40 @@
               "x-content-type-options",
               "x-frame-options",
               "x-release-revision"
-            ]
+            ],
+            "description": "Allowlisted HTTP header name in lowercase, e.g. strict-transport-security."
           },
           "expected": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 512
+            "maxLength": 512,
+            "description": "Exact expected HTTP header value, e.g. max-age=31536000."
           }
         }
+      },
+      "title": "Check HTTP Header",
+      "annotations": {
+        "title": "Check HTTP Header",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain"
+        ]
       }
     },
     {
       "name": "esc_reachability",
-      "description": "Check reachability of an authorized HTTPS hostname, identify the failing stage, and link a recovery to an earlier failure.",
+      "description": "Check reachability of an authorized HTTPS hostname, identify the failing stage, and link a recovery to an earlier failure. Requires DNS TXT proof to measure your hostname. EdgeScope’s demo host is preauthorized.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -207,11 +765,12 @@
         "properties": {
           "domain": {
             "type": "string",
-            "maxLength": 232
+            "maxLength": 232,
+            "description": "DNS hostname without a scheme, port or path, e.g. example.com."
           },
           "forget": {
             "type": "boolean",
-            "description": "Remove your saved reachability history for this hostname."
+            "description": "Boolean. Set true to delete the saved incident for the supplied domain, e.g. true."
           },
           "previous_network": {
             "type": "object",
@@ -225,10 +784,17 @@
             "properties": {
               "domain": {
                 "type": "string",
-                "maxLength": 253
+                "maxLength": 253,
+                "description": "DNS hostname without a scheme, port or path, e.g. example.com."
               },
               "source": {
-                "const": "RIPEstat RIS"
+                "const": "RIPEstat RIS",
+                "description": "Routing evidence source. Only RIPEstat RIS is supported, e.g. RIPEstat RIS."
+              },
+              "observed_utc": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "ISO 8601 UTC timestamp, e.g. 2026-10-17T12:00:00Z."
               },
               "status": {
                 "enum": [
@@ -236,7 +802,8 @@
                   "partial",
                   "unknown",
                   "not_observed"
-                ]
+                ],
+                "description": "Network coverage: complete, partial, unknown or not_observed, e.g. complete."
               },
               "routes": {
                 "type": "array",
@@ -251,7 +818,8 @@
                   "properties": {
                     "prefix": {
                       "type": "string",
-                      "maxLength": 49
+                      "maxLength": 49,
+                      "description": "Observed CIDR prefix, e.g. 192.0.2.0/24."
                     },
                     "asns": {
                       "type": "array",
@@ -261,23 +829,45 @@
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 4294967295
-                      }
+                      },
+                      "description": "Array of 1–16 AS numbers as integers from 1 to 4294967295, e.g. [64496]."
                     }
                   }
-                }
-              },
-              "observed_utc": {
-                "type": "string",
-                "maxLength": 40
+                },
+                "description": "Array of up to four route observation objects, e.g. [{\"prefix\":\"192.0.2.0/24\",\"asns\":[64496]}]."
               }
-            }
+            },
+            "description": "Previous network observation for the same host, e.g. the network object from the previous complete reachability receipt."
           }
         }
+      },
+      "title": "Measure or Forget Reachability",
+      "annotations": {
+        "title": "Measure or Forget Reachability",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain",
+          "status"
+        ]
       }
     },
     {
       "name": "esc_domain_lookalike",
-      "description": "Compare one supplied hostname with an owner-verified registrable domain and explain supported lookalike signals.",
+      "description": "Compare one supplied hostname with an owner-verified registrable domain and explain supported lookalike signals. Requires DNS TXT proof for your reference domain. EdgeScope’s demo host is preauthorized.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -288,13 +878,42 @@
         "properties": {
           "reference": {
             "type": "string",
-            "maxLength": 232
+            "maxLength": 232,
+            "description": "Reference domain you control, e.g. example.com."
           },
           "candidate": {
             "type": "string",
-            "maxLength": 254
+            "maxLength": 254,
+            "description": "Exact candidate DNS domain to compare, e.g. example.net."
           }
         }
+      },
+      "title": "Check Domain Lookalike",
+      "annotations": {
+        "title": "Check Domain Lookalike",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string"
+          },
+          "candidate": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "candidate",
+          "status"
+        ]
       }
     },
     {
@@ -310,14 +929,34 @@
         "properties": {
           "page_url": {
             "type": "string",
-            "maxLength": 2048
+            "maxLength": 2048,
+            "description": "Absolute HTTP or HTTPS URL for the captured page, e.g. https://example.com/index.html."
           },
           "html": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 131072
+            "description": "Complete captured HTML as text, e.g. <html><script src=\"/app.js\"></script></html>."
           }
         }
+      },
+      "title": "Inventory Page Scripts",
+      "annotations": {
+        "title": "Inventory Page Scripts",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "page_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "page_url"
+        ]
       }
     },
     {
@@ -344,19 +983,23 @@
               "page_url": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 2302
+                "maxLength": 2302,
+                "description": "Absolute HTTP or HTTPS URL for the captured page, e.g. https://example.com/index.html."
               },
               "observed_utc": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 40
+                "maxLength": 40,
+                "description": "ISO 8601 UTC timestamp, e.g. 2026-10-17T12:00:00Z."
               },
               "evidence": {
-                "const": "supplied_static_html"
+                "const": "supplied_static_html",
+                "description": "Evidence copied from the original receipt, e.g. supplied_static_html for a script inventory."
               },
               "inventory_version": {
                 "type": "integer",
-                "const": 1
+                "const": 1,
+                "description": "Inventory receipt format version. Only integer 1 is supported, e.g. 1."
               },
               "references": {
                 "type": "array",
@@ -371,14 +1014,17 @@
                     "url": {
                       "type": "string",
                       "minLength": 1,
-                      "maxLength": 2302
+                      "maxLength": 2302,
+                      "description": "Resolved script reference URL, e.g. https://example.com/app.js."
                     },
                     "occurrences": {
                       "type": "integer",
-                      "minimum": 1
+                      "minimum": 1,
+                      "description": "Positive integer count of references to this URL, e.g. 2."
                     }
                   }
-                }
+                },
+                "description": "Array of up to 100 script reference objects, e.g. [{\"url\":\"https://example.com/app.js\",\"occurrences\":1}]."
               },
               "coverage": {
                 "type": "object",
@@ -391,25 +1037,32 @@
                 ],
                 "properties": {
                   "truncated": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "Boolean from the source receipt indicating the inventory hit its cap, e.g. false."
                   },
                   "base_unresolvable": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "Boolean from the source receipt indicating an unresolved HTML base URL, e.g. false."
                   },
                   "inert_markup_incomplete": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "Boolean from the source receipt indicating incomplete inspection of inert markup, e.g. false."
                   },
                   "unresolved": {
                     "type": "integer",
-                    "minimum": 0
+                    "minimum": 0,
+                    "description": "Nonnegative count of references that could not be resolved, e.g. 0."
                   },
                   "reference_limit": {
                     "type": "integer",
-                    "const": 100
+                    "const": 100,
+                    "description": "Fixed positive inventory reference cap. Only integer 100 is supported, e.g. 100."
                   }
-                }
+                },
+                "description": "Coverage object from the same inventory receipt, e.g. {\"truncated\":false,\"base_unresolvable\":false,\"inert_markup_incomplete\":false,\"unresolved\":0,\"reference_limit\":100}."
               }
-            }
+            },
+            "description": "Complete baseline script inventory receipt, e.g. the object returned by esc_script_inventory for example.com."
           },
           "current": {
             "type": "object",
@@ -424,19 +1077,23 @@
               "page_url": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 2302
+                "maxLength": 2302,
+                "description": "Absolute HTTP or HTTPS URL for the captured page, e.g. https://example.com/index.html."
               },
               "observed_utc": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 40
+                "maxLength": 40,
+                "description": "ISO 8601 UTC timestamp, e.g. 2026-10-17T12:00:00Z."
               },
               "evidence": {
-                "const": "supplied_static_html"
+                "const": "supplied_static_html",
+                "description": "Evidence copied from the original receipt, e.g. supplied_static_html for a script inventory."
               },
               "inventory_version": {
                 "type": "integer",
-                "const": 1
+                "const": 1,
+                "description": "Inventory receipt format version. Only integer 1 is supported, e.g. 1."
               },
               "references": {
                 "type": "array",
@@ -451,14 +1108,17 @@
                     "url": {
                       "type": "string",
                       "minLength": 1,
-                      "maxLength": 2302
+                      "maxLength": 2302,
+                      "description": "Resolved script reference URL, e.g. https://example.com/app.js."
                     },
                     "occurrences": {
                       "type": "integer",
-                      "minimum": 1
+                      "minimum": 1,
+                      "description": "Positive integer count of references to this URL, e.g. 2."
                     }
                   }
-                }
+                },
+                "description": "Array of up to 100 script reference objects, e.g. [{\"url\":\"https://example.com/app.js\",\"occurrences\":1}]."
               },
               "coverage": {
                 "type": "object",
@@ -471,27 +1131,275 @@
                 ],
                 "properties": {
                   "truncated": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "Boolean from the source receipt indicating the inventory hit its cap, e.g. false."
                   },
                   "base_unresolvable": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "Boolean from the source receipt indicating an unresolved HTML base URL, e.g. false."
                   },
                   "inert_markup_incomplete": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "Boolean from the source receipt indicating incomplete inspection of inert markup, e.g. false."
                   },
                   "unresolved": {
                     "type": "integer",
-                    "minimum": 0
+                    "minimum": 0,
+                    "description": "Nonnegative count of references that could not be resolved, e.g. 0."
                   },
                   "reference_limit": {
                     "type": "integer",
-                    "const": 100
+                    "const": 100,
+                    "description": "Fixed positive inventory reference cap. Only integer 100 is supported, e.g. 100."
                   }
-                }
+                },
+                "description": "Coverage object from the same inventory receipt, e.g. {\"truncated\":false,\"base_unresolvable\":false,\"inert_markup_incomplete\":false,\"unresolved\":0,\"reference_limit\":100}."
               }
-            }
+            },
+            "description": "Complete current script inventory receipt, e.g. the object returned by esc_script_inventory for example.com."
           }
         }
+      },
+      "title": "Compare Script Inventories",
+      "annotations": {
+        "title": "Compare Script Inventories",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "page_url": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "added": {
+            "type": "array"
+          },
+          "removed": {
+            "type": "array"
+          },
+          "coverage": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "page_url",
+          "status",
+          "added",
+          "removed",
+          "coverage"
+        ]
+      }
+    },
+    {
+      "name": "esc_script_drift",
+      "description": "Compare supplied homepage scripts with a saved baseline and replay changes for an exact, DNS-verified hostname.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "domain",
+          "action"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "type": "string",
+            "maxLength": 232,
+            "description": "DNS hostname without a scheme, port or path, e.g. example.com."
+          },
+          "action": {
+            "enum": [
+              "authorize",
+              "capture",
+              "promote",
+              "replay"
+            ],
+            "description": "Select authorize, capture, promote or replay, e.g. capture."
+          },
+          "html": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Complete captured HTML as text, e.g. <html><script src=\"/app.js\"></script></html>."
+          },
+          "captured_utc": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "ISO 8601 UTC timestamp, e.g. 2026-10-17T12:00:00Z."
+          },
+          "baseline_version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647,
+            "description": "Expected baseline version as an integer from 0 to 2147483647, e.g. 1. Use 0 before the first promotion."
+          },
+          "cursor": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$",
+            "description": "Opaque replay position returned by the previous page. 32 lowercase hexadecimal characters, e.g. 0123456789abcdef0123456789abcdef."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "Integer page size from 1 to 50, e.g. 1."
+          }
+        }
+      },
+      "title": "Manage Script Drift Evidence",
+      "annotations": {
+        "title": "Manage Script Drift Evidence",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      }
+    },
+    {
+      "name": "esc_quota_status",
+      "description": "Read this key's monthly limit, remaining calls, and next UTC reset. Free to call even at zero balance.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "title": "EdgeScope Quota Status",
+      "annotations": {
+        "title": "EdgeScope Quota Status",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "remaining": {
+            "type": "integer"
+          },
+          "resets_at_utc": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "limit",
+          "remaining",
+          "resets_at_utc"
+        ]
+      }
+    },
+    {
+      "name": "esc_ct_watch",
+      "description": "Enroll, check or remove a daily CT watch for one DNS-authorized domain with a verified email recipient.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "domain"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "type": "string",
+            "maxLength": 231,
+            "description": "DNS hostname without a scheme, port or path, e.g. example.com."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "register",
+              "status",
+              "remove"
+            ],
+            "default": "register",
+            "description": "Select register, status or remove, e.g. status."
+          },
+          "email_opt_in": {
+            "type": "boolean",
+            "description": "Boolean consent to receive watch email, e.g. true."
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "description": "Verified mailbox for opted-in certificate alerts, e.g. ops@example.com."
+          }
+        }
+      },
+      "title": "Manage CT Watch",
+      "annotations": {
+        "title": "Manage CT Watch",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain",
+          "status"
+        ]
+      }
+    },
+    {
+      "name": "esc_script_drift_demo",
+      "description": "Try script drift on supplied synthetic HTML. Uses no monthly calls and requires no DNS proof.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "title": "Script Drift Demo",
+      "annotations": {
+        "title": "Script Drift Demo",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "evidence": {
+            "type": "string"
+          },
+          "stored": {
+            "type": "boolean"
+          },
+          "receipts": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "evidence",
+          "stored",
+          "receipts"
+        ]
       }
     }
   ],

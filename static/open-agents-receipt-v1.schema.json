@@ -1,0 +1,722 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Open Agent Utilities evidence receipt v1",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "observed_utc",
+        "status",
+        "source_status",
+        "reasons",
+        "subject",
+        "provenance",
+        "coverage",
+        "evidence"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "edgescope.serving_asset"
+        },
+        "observed_utc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status": {
+          "enum": [
+            "pass",
+            "fail",
+            "unknown"
+          ]
+        },
+        "source_status": {
+          "enum": [
+            "pass",
+            "fail",
+            "unknown"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$"
+          }
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "domain",
+            "path"
+          ],
+          "properties": {
+            "domain": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          }
+        },
+        "provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "origin",
+            "attestation"
+          ],
+          "properties": {
+            "origin": {
+              "const": "independent_https_and_ci"
+            },
+            "attestation": {
+              "enum": [
+                "verified",
+                "unverified"
+              ]
+            }
+          }
+        },
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "vantage"
+          ],
+          "properties": {
+            "vantage": {
+              "type": "string"
+            }
+          }
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "expected_sha256",
+            "observed_sha256",
+            "cache_status"
+          ],
+          "properties": {
+            "expected_sha256": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "observed_sha256": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cache_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source_status": {
+                "const": "pass"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": "pass"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source_status": {
+                "const": "fail"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": "fail"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source_status": {
+                "const": "unknown"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": "unknown"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "observed_utc",
+        "status",
+        "source_status",
+        "reasons",
+        "subject",
+        "provenance",
+        "coverage",
+        "evidence"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "breachwatch.dmarc_cutover"
+        },
+        "observed_utc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status": {
+          "enum": [
+            "observed",
+            "unknown",
+            "denied"
+          ]
+        },
+        "source_status": {
+          "enum": [
+            "comparable",
+            "inconclusive",
+            "authorization_required"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$"
+          }
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "zone",
+            "cutover_utc"
+          ],
+          "properties": {
+            "zone": {
+              "type": "string"
+            },
+            "cutover_utc": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        "provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "origin",
+            "authorization"
+          ],
+          "properties": {
+            "origin": {
+              "const": "caller_supplied"
+            },
+            "authorization": {
+              "enum": [
+                "verified",
+                "required",
+                "unknown",
+                "not_zone_apex"
+              ]
+            }
+          }
+        },
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "basis",
+            "minimum_messages",
+            "same_declared_receiver"
+          ],
+          "properties": {
+            "basis": {
+              "const": "single_declared_receiver"
+            },
+            "minimum_messages": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "same_declared_receiver": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "before",
+            "after",
+            "changes"
+          ],
+          "properties": {
+            "before": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "begin_utc",
+                    "end_utc",
+                    "in_scope_messages",
+                    "excluded_messages",
+                    "alignment"
+                  ],
+                  "properties": {
+                    "begin_utc": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "end_utc": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "in_scope_messages": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "excluded_messages": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "alignment": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "spf",
+                        "dkim",
+                        "dmarc"
+                      ],
+                      "properties": {
+                        "spf": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "aligned_messages",
+                            "rate_percent"
+                          ],
+                          "properties": {
+                            "aligned_messages": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "rate_percent": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 100
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        "dkim": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "aligned_messages",
+                            "rate_percent"
+                          ],
+                          "properties": {
+                            "aligned_messages": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "rate_percent": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 100
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        "dmarc": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "aligned_messages",
+                            "rate_percent"
+                          ],
+                          "properties": {
+                            "aligned_messages": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "rate_percent": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 100
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "after": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "begin_utc",
+                    "end_utc",
+                    "in_scope_messages",
+                    "excluded_messages",
+                    "alignment"
+                  ],
+                  "properties": {
+                    "begin_utc": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "end_utc": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "in_scope_messages": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "excluded_messages": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "alignment": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "spf",
+                        "dkim",
+                        "dmarc"
+                      ],
+                      "properties": {
+                        "spf": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "aligned_messages",
+                            "rate_percent"
+                          ],
+                          "properties": {
+                            "aligned_messages": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "rate_percent": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 100
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        "dkim": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "aligned_messages",
+                            "rate_percent"
+                          ],
+                          "properties": {
+                            "aligned_messages": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "rate_percent": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 100
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        "dmarc": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "aligned_messages",
+                            "rate_percent"
+                          ],
+                          "properties": {
+                            "aligned_messages": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "rate_percent": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 100
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "changes": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "spf",
+                    "dkim",
+                    "dmarc"
+                  ],
+                  "properties": {
+                    "spf": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "direction",
+                        "delta_percentage_points"
+                      ],
+                      "properties": {
+                        "direction": {
+                          "enum": [
+                            "increased",
+                            "decreased",
+                            "unchanged"
+                          ]
+                        },
+                        "delta_percentage_points": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "dkim": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "direction",
+                        "delta_percentage_points"
+                      ],
+                      "properties": {
+                        "direction": {
+                          "enum": [
+                            "increased",
+                            "decreased",
+                            "unchanged"
+                          ]
+                        },
+                        "delta_percentage_points": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "dmarc": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "direction",
+                        "delta_percentage_points"
+                      ],
+                      "properties": {
+                        "direction": {
+                          "enum": [
+                            "increased",
+                            "decreased",
+                            "unchanged"
+                          ]
+                        },
+                        "delta_percentage_points": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source_status": {
+                "const": "comparable"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": "observed"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source_status": {
+                "const": "inconclusive"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": "unknown"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source_status": {
+                "const": "authorization_required"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": "denied"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "unknown",
+                  "denied"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "evidence": {
+                "properties": {
+                  "changes": {
+                    "type": "null"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

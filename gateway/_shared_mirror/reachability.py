@@ -71,9 +71,12 @@ def _addresses(domain):
     return [], True, "dns_no_address"
 
 
+def is_http_challenge(response):
+    return any(value.strip().lower() == "challenge" for value in response.headers.get_all("cf-mitigated", []))
+
+
 def _http_details(response, _domain):
-    mitigated = any(value.strip().lower() == "challenge" for value in response.headers.get_all("cf-mitigated", []))
-    return response.status, mitigated
+    return response.status, is_http_challenge(response)
 
 
 def _attempt(domain, address, family):

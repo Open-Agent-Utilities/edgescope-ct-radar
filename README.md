@@ -296,3 +296,10 @@ prefix and announcing ASNs for sampled HTTPS responders. Pass that object
 as `previous_network` to compare two complete observations for the same
 host. Provider failures or incomplete response coverage leave the comparison
 unknown. The existing incident timeline and host authorization still apply.
+
+
+### Script drift and DNS proof
+
+[Run the synthetic script drift demo](https://edge-compliance-node.org/demo/script-drift) for a baseline, one added reference and recovery. The result includes tool inputs and stores no state. See the [walkthrough](https://edge-compliance-node.org/docs#script-drift).
+
+For saved drift, call `esc_script_drift` with `{"domain":"edge-compliance-node.org","action":"authorize"}`. Publish the exact TXT supplied in the challenge, use the same key and hostname to retry, and check its expiry. After verification, use a complete HTML capture of at most 131,072 UTF-8 bytes for each observation. The saved pilot supports the exact EdgeScope host.
