@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MCP Server Setup: Claude Code, Claude Desktop | EdgeScope</title>
+<meta name="description" content="Connect an MCP client to EdgeScope's remote MCP server with a bearer API key. Config location, format and header method for Claude Code and Claude Desktop.">
+<link rel="canonical" href="https://edge-compliance-node.org/guides/mcp-server-setup">
+<meta property="og:title" content="MCP Server Setup by Client">
+<meta property="og:description" content="Connect an MCP client to EdgeScope's remote MCP server with a bearer API key. Config location, format and header method for Claude Code and Claude Desktop.">
+<meta property="og:url" content="https://edge-compliance-node.org/guides/mcp-server-setup">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="EdgeScope">
+<meta property="og:image" content="https://edge-compliance-node.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="MCP Server Setup by Client">
+<meta name="twitter:image" content="https://edge-compliance-node.org/og.png">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/assets/public-tool.css">
+</head><body><a class="skip" href="#main">Skip to content</a>
+<header><div class="frame header"><a class="brand" href="/">EdgeScope</a><nav aria-label="Primary"><a href="/subdomain-finder">Subdomain finder</a><a href="/guides/mcp-server-setup" aria-current="page">MCP setup</a><a href="/docs">API docs</a></nav></div></header>
+<main id="main" class="frame guide">
+<div class="intro">
+<h1>MCP Server Setup by Client</h1>
+<p>EdgeScope runs one remote MCP endpoint over Streamable HTTP, authenticated with a bearer key:</p>
+</div>
+<pre><code>https://edge-compliance-node.org/mcp</code></pre>
+<p>Pick your client for the exact command or config file. You need a <a href="/docs#get-access">free API key</a>, which takes an email address and no card.</p>
+
+<h2>Setup by client</h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Client</th><th scope="col">Command or config file</th><th scope="col">Format</th><th scope="col">Bearer header</th></tr></thead>
+<tbody>
+<tr><td><a href="/guides/claude-code-mcp-server-setup">Claude Code</a></td><td><code>claude mcp add</code>, or <code>.mcp.json</code> in the project root</td><td>CLI or JSON</td><td><code>--header</code> flag, or <code>headers</code> in JSON</td></tr>
+<tr><td><a href="/guides/claude-desktop-mcp-server-setup">Claude Desktop</a></td><td><code>claude_desktop_config.json</code></td><td>JSON, through <code>mcp-remote</code></td><td><code>--header</code> argument with an <code>env</code> variable</td></tr>
+</tbody></table></div>
+
+<h2>After you connect</h2>
+<p>Ask your agent for the subdomains of a domain you run, or try the same lookup in the browser with the <a href="/subdomain-finder">subdomain finder</a>. The REST endpoints behind the MCP tools are in the <a href="/docs">API docs</a>.</p>
+</main>
+<footer><div class="frame footer"><a href="/">Open Agents · EdgeScope</a><nav aria-label="Footer"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:support@market-insight-global.com">Contact</a></nav></div></footer>
+</body></html>

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Claude Code MCP Server Setup (Bearer Key) | EdgeScope</title>
+<meta name="description" content="Add a remote MCP server to Claude Code with a bearer API key: the claude mcp add command, project scope and .mcp.json, and fixes when it will not connect.">
+<link rel="canonical" href="https://edge-compliance-node.org/guides/claude-code-mcp-server-setup">
+<meta property="og:title" content="Claude Code MCP Server Setup (Bearer Key)">
+<meta property="og:description" content="Add a remote MCP server to Claude Code with a bearer API key: the claude mcp add command, project scope and .mcp.json, and fixes when it will not connect.">
+<meta property="og:url" content="https://edge-compliance-node.org/guides/claude-code-mcp-server-setup">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="EdgeScope">
+<meta property="og:image" content="https://edge-compliance-node.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Claude Code MCP Server Setup (Bearer Key)">
+<meta name="twitter:image" content="https://edge-compliance-node.org/og.png">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/assets/public-tool.css">
+</head><body><a class="skip" href="#main">Skip to content</a>
+<header><div class="frame header"><a class="brand" href="/">EdgeScope</a><nav aria-label="Primary"><a href="/subdomain-finder">Subdomain finder</a><a href="/guides/mcp-server-setup" aria-current="page">MCP setup</a><a href="/docs">API docs</a></nav></div></header>
+<main id="main" class="frame guide">
+<div class="intro">
+<h1>Claude Code MCP Server Setup (Bearer Key)</h1>
+<p>Run this in your terminal to add EdgeScope's remote MCP server to Claude Code. Replace <code>YOUR_KEY</code> with your <a href="/docs#get-access">free API key</a>.</p>
+</div>
+<pre><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp --header "Authorization: Bearer YOUR_KEY"</code></pre>
+
+<h2>Add the server with claude mcp add</h2>
+<p>HTTP is the recommended transport for remote MCP servers, and EdgeScope's endpoint is Streamable HTTP. The command takes a name (<code>edgescope</code>), the URL and one <code>--header</code> for the bearer key.</p>
+<p>The command writes to local scope. Add <code>--scope project</code> to share the server with your team, or <code>--scope user</code> to keep it for yourself.</p>
+
+<aside class="product" aria-label="EdgeScope">
+<div>
+<h2>Ask your agent about the domains you run</h2>
+<p>EdgeScope lists subdomains from Certificate Transparency logs and reports TLS posture, over REST or MCP.</p>
+<a class="button-link" href="https://edge-compliance-node.org/">See what EdgeScope does</a>
+</div>
+<pre><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp --header "Authorization: Bearer YOUR_KEY"</code></pre>
+</aside>
+
+<h2>Project scope and .mcp.json</h2>
+<p>To keep the server in the repository, add the entry under <code>mcpServers</code> in a <code>.mcp.json</code> file at your project root:</p>
+<pre><code>{
+  "mcpServers": {
+    "edgescope": {
+      "type": "http",
+      "url": "https://edge-compliance-node.org/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_KEY"
+      }
+    }
+  }
+}</code></pre>
+<p>The <code>type</code> field is required. <code>streamable-http</code> works as an alias for <code>http</code>. The key sits in the file as written, so commit it only if your team may share that key.</p>
+<p>The same entry works from the command line with <code>claude mcp add-json</code>, which takes the object inside <code>mcpServers</code>:</p>
+<pre><code>claude mcp add-json edgescope '{"type":"http","url":"https://edge-compliance-node.org/mcp","headers":{"Authorization":"Bearer YOUR_KEY"}}'</code></pre>
+
+<h2>Verify the connection</h2>
+<p>List every server with its health status, then inspect one:</p>
+<pre><code>claude mcp list
+claude mcp get edgescope</code></pre>
+<p>Inside a Claude Code session, run <code>/mcp</code> to check status. <code>✔ Connected</code> means the server is ready.</p>
+
+<h2>Claude Code MCP not connecting</h2>
+<h3>Skipped: has a "url" but no "type"</h3>
+<p>Claude Code reads a JSON entry without <code>type</code> as a stdio server and skips it. Add <code>"type": "http"</code>.</p>
+<h3>Pending approval (run claude to approve)</h3>
+<p>A server from <code>.mcp.json</code> stays pending until you approve it. Run <code>claude</code> interactively in the project folder, accept the workspace trust dialog and approve the server.</p>
+<h3>Failed to connect or Needs authentication</h3>
+<p>Check that the URL is exactly <code>https://edge-compliance-node.org/mcp</code> and that the header reads <code>Authorization: Bearer</code> followed by your key. To start over, remove the server and add it again:</p>
+<pre><code>claude mcp remove edgescope</code></pre>
+
+<h2>Other clients</h2>
+<ul class="list">
+<li><a href="/guides/claude-desktop-mcp-server-setup">Claude Desktop MCP server setup</a></li>
+<li><a href="/guides/mcp-server-setup">All MCP client setups</a></li>
+<li><a href="/docs">EdgeScope API docs</a></li>
+</ul>
+<p>No key yet? <a href="/docs#get-access">Request a free API key</a> with an email address. No card needed.</p>
+</main>
+<footer><div class="frame footer"><a href="/">Open Agents · EdgeScope</a><nav aria-label="Footer"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:support@market-insight-global.com">Contact</a></nav></div></footer>
+</body></html>

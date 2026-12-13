@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Claude Desktop MCP Server Setup (Bearer Key) | EdgeScope</title>
+<meta name="description" content="Connect Claude Desktop to a remote MCP server with a bearer API key: the claude_desktop_config.json path on each OS, a copy-ready snippet and log locations.">
+<link rel="canonical" href="https://edge-compliance-node.org/guides/claude-desktop-mcp-server-setup">
+<meta property="og:title" content="Claude Desktop MCP Server Setup (Bearer Key)">
+<meta property="og:description" content="Connect Claude Desktop to a remote MCP server with a bearer API key: the claude_desktop_config.json path on each OS, a copy-ready snippet and log locations.">
+<meta property="og:url" content="https://edge-compliance-node.org/guides/claude-desktop-mcp-server-setup">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="EdgeScope">
+<meta property="og:image" content="https://edge-compliance-node.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Claude Desktop MCP Server Setup (Bearer Key)">
+<meta name="twitter:image" content="https://edge-compliance-node.org/og.png">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/assets/public-tool.css">
+</head><body><a class="skip" href="#main">Skip to content</a>
+<header><div class="frame header"><a class="brand" href="/">EdgeScope</a><nav aria-label="Primary"><a href="/subdomain-finder">Subdomain finder</a><a href="/guides/mcp-server-setup" aria-current="page">MCP setup</a><a href="/docs">API docs</a></nav></div></header>
+<main id="main" class="frame guide">
+<div class="intro">
+<h1>Claude Desktop MCP Server Setup (Bearer Key)</h1>
+<p>With Node.js installed, add this server to <code>claude_desktop_config.json</code> and restart Claude Desktop. Replace <code>YOUR_KEY</code> with your <a href="/docs#get-access">free API key</a>.</p>
+</div>
+<pre><code>{
+  "mcpServers": {
+    "edgescope": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://edge-compliance-node.org/mcp",
+        "--header",
+        "Authorization:${AUTH_HEADER}"
+      ],
+      "env": {
+        "AUTH_HEADER": "Bearer YOUR_KEY"
+      }
+    }
+  }
+}</code></pre>
+
+<h2>Where claude_desktop_config.json lives</h2>
+<p>In the Claude menu, open Settings, go to the Developer tab and click Edit Config. That creates the file if it does not exist and opens it. The location by system:</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">System</th><th scope="col">Config file</th></tr></thead>
+<tbody>
+<tr><td>macOS</td><td><code>~/Library/Application Support/Claude/claude_desktop_config.json</code></td></tr>
+<tr><td>Windows</td><td><code>%APPDATA%\Claude\claude_desktop_config.json</code></td></tr>
+<tr><td>Linux</td><td><code>~/.config/Claude/claude_desktop_config.json</code></td></tr>
+</tbody></table></div>
+<p>If the file already lists servers, add <code>edgescope</code> inside the existing <code>mcpServers</code> object instead of replacing it.</p>
+
+<aside class="product" aria-label="EdgeScope">
+<div>
+<h2>Ask your agent about the domains you run</h2>
+<p>EdgeScope lists subdomains from Certificate Transparency logs and reports TLS posture, over REST or MCP.</p>
+<a class="button-link" href="https://edge-compliance-node.org/">See what EdgeScope does</a>
+</div>
+<pre><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp --header "Authorization: Bearer YOUR_KEY"</code></pre>
+</aside>
+
+<h2>Restart and check the connection</h2>
+<p>Save the file, then quit Claude Desktop completely and start it again. It only reads the configuration at launch.</p>
+<p>Click the "Add files, connectors, and more" indicator in the bottom-left corner of the message box, move to Connectors and choose Manage connectors. <code>edgescope</code> should appear in the list with its tools.</p>
+
+<h2>Claude Desktop MCP not working</h2>
+<h3>The server is missing from the list</h3>
+<p>Restart Claude Desktop fully and check the JSON syntax: a stray comma breaks the whole file. Run <code>node --version</code> in a terminal to confirm Node.js is installed.</p>
+<h3>Read the logs</h3>
+<p><code>mcp.log</code> records connections and connection failures. <code>mcp-server-edgescope.log</code> holds the server's stderr output.</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">System</th><th scope="col">Log folder</th></tr></thead>
+<tbody>
+<tr><td>macOS</td><td><code>~/Library/Logs/Claude</code></td></tr>
+<tr><td>Windows</td><td><code>%APPDATA%\Claude\logs</code></td></tr>
+<tr><td>Linux</td><td><code>~/.config/Claude/logs</code></td></tr>
+</tbody></table></div>
+<p>On macOS, follow the logs while you restart:</p>
+<pre><code>tail -n 20 -f ~/Library/Logs/Claude/mcp*.log</code></pre>
+<h3>ENOENT or ${APPDATA} errors on Windows</h3>
+<p>If the log shows an error that mentions <code>${APPDATA}</code> in a path, add the expanded value of <code>%APPDATA%</code> to the server's <code>env</code> block:</p>
+<pre><code>"env": {
+  "AUTH_HEADER": "Bearer YOUR_KEY",
+  "APPDATA": "C:\\Users\\username\\AppData\\Roaming"
+}</code></pre>
+<p>If <code>npx</code> still fails, check that <code>%APPDATA%\npm</code> exists. If it does not, install npm globally with <code>npm install -g npm</code>.</p>
+
+<h2>Other clients</h2>
+<ul class="list">
+<li><a href="/guides/claude-code-mcp-server-setup">Claude Code MCP server setup</a></li>
+<li><a href="/guides/mcp-server-setup">All MCP client setups</a></li>
+<li><a href="/docs">EdgeScope API docs</a></li>
+</ul>
+<p>No key yet? <a href="/docs#get-access">Request a free API key</a> with an email address. No card needed.</p>
+</main>
+<footer><div class="frame footer"><a href="/">Open Agents · EdgeScope</a><nav aria-label="Footer"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:support@market-insight-global.com">Contact</a></nav></div></footer>
+</body></html>
