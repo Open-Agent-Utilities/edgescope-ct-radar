@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>X-Content-Type-Options: Set nosniff and Monitor It</title>
+<meta name="description" content="X-Content-Type-Options has one value, nosniff. See what it blocks, how to set it on nginx, Apache and Cloudflare, check it with curl and monitor it.">
+<link rel="canonical" href="https://edge-compliance-node.org/blog/x-content-type-options">
+<meta property="og:title" content="X-Content-Type-Options: Set nosniff and Monitor It">
+<meta property="og:description" content="X-Content-Type-Options has one value, nosniff. See what it blocks, how to set it on nginx, Apache and Cloudflare, check it with curl and monitor it.">
+<meta property="og:url" content="https://edge-compliance-node.org/blog/x-content-type-options">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="EdgeScope">
+<meta property="og:image" content="https://edge-compliance-node.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="X-Content-Type-Options: Set nosniff and Monitor It">
+<meta name="twitter:image" content="https://edge-compliance-node.org/og.png">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/assets/public-tool.css">
+</head><body><a class="skip" href="#main">Skip to content</a>
+<header><div class="frame header"><a class="brand" href="/">EdgeScope</a><nav aria-label="Primary"><a href="/subdomain-finder">Subdomain finder</a><a href="/guides/mcp-server-setup">MCP setup</a><a href="/docs">API docs</a></nav></div></header>
+<main id="main" class="frame guide">
+<div class="intro">
+<h1>X-Content-Type-Options: nosniff and How to Set It</h1>
+<p>X-Content-Type-Options is a response header whose only value is <code>nosniff</code>. It tells the browser to trust the <code>Content-Type</code> you send instead of guessing from the file. If a security check reports it missing, add it in your web server or CDN and confirm it with curl.</p>
+</div>
+
+<h2>What X-Content-Type-Options: nosniff does</h2>
+<p>The header says the MIME types in your <code>Content-Type</code> headers were set on purpose and must be respected. <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-Content-Type-Options">MDN</a> lists two effects of <code>nosniff</code>:</p>
+<ul>
+<li><strong>Request blocking.</strong> For a script or stylesheet request, the browser blocks the response when its type is not a JavaScript MIME type (for scripts) or <code>text/css</code> (for styles). The rule comes from the <a href="https://fetch.spec.whatwg.org/#x-content-type-options-header">Fetch standard</a>.</li>
+<li><strong>No MIME sniffing.</strong> For every other response, including a navigation to a new HTML document, the browser uses the declared type as-is. A response sent as <code>text/plain</code> with <code>nosniff</code> is not treated as HTML, even if its body contains HTML markup.</li>
+</ul>
+<p>The second effect matters for user-uploaded content. Without the header, a file served as plain text could be sniffed and run as an HTML document, which is the cross-site scripting case MDN describes.</p>
+
+<h2>Set nosniff on nginx, Apache and Cloudflare</h2>
+<p>Add the same header and value at whichever layer answers the request.</p>
+
+<h3>nginx</h3>
+<pre><code>add_header X-Content-Type-Options "nosniff" always;</code></pre>
+<p>The <a href="https://nginx.org/en/docs/http/ngx_http_headers_module.html">nginx headers module</a> allows <code>add_header</code> in the <code>http</code>, <code>server</code> and <code>location</code> contexts. Without <code>always</code>, nginx adds the header only to listed status codes such as 200, 301, 302 and 304. With <code>always</code> it is added regardless of the response code.</p>
+<p>Inheritance trips people up: a level inherits <code>add_header</code> directives from the level above only if it defines none of its own. One <code>add_header</code> inside a <code>location</code> block drops the ones you set at <code>server</code> level, so repeat the line there.</p>
+
+<h3>Apache</h3>
+<pre><code>Header always set X-Content-Type-Options "nosniff"</code></pre>
+<p>This needs <a href="https://httpd.apache.org/docs/2.4/mod/mod_headers.html">mod_headers</a> and works in server config, a virtual host, a directory section or <code>.htaccess</code>. Apache keeps two header tables. The default <code>onsuccess</code> table skips locally generated non-2xx responses, such as redirects, and headers set by proxied or CGI backends. <code>always</code> covers them.</p>
+
+<h3>Cloudflare</h3>
+<p>In the dashboard, create a <a href="https://developers.cloudflare.com/rules/transform/response-header-modification/">Response Header Transform Rule</a> and choose the <strong>Set static</strong> operation:</p>
+<ul>
+<li>Header name: <code>X-Content-Type-Options</code></li>
+<li>Value: <code>nosniff</code></li>
+</ul>
+<p>Set overwrites any previous value of that header, or adds it when the response has none. Response header rules run in order, and a later rule can overwrite an earlier one.</p>
+
+<aside class="product" aria-label="EdgeScope">
+<div>
+<h2>Ask your agent about the domains you run</h2>
+<p>EdgeScope lists subdomains from Certificate Transparency logs and reports TLS posture, over REST or MCP.</p>
+<a class="button-link" href="https://edge-compliance-node.org/">See what EdgeScope does</a>
+</div>
+<pre><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp --header "Authorization: Bearer YOUR_KEY"</code></pre>
+</aside>
+
+<h2>Check the header with curl</h2>
+<p>Request only the headers of a page and filter for the one you set:</p>
+<pre><code>curl -sI https://example.com | grep -i x-content-type-options</code></pre>
+<p>A correct setup prints <code>x-content-type-options: nosniff</code>. Empty output means the header is not on that response.</p>
+<p>Run it against a script or stylesheet URL as well, for example <code>https://example.com/assets/app.js</code>. Request blocking applies to those responses, and a different location block, bucket or CDN rule often serves them.</p>
+
+<h2>X-Content-Type-Options header missing: what security checks report</h2>
+<p>MDN notes that site security testers usually expect this header, along with a correct <code>Content-Type</code> on every resource. It names <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-Content-Type-Options">HTTP Observatory</a> as one such test. A "missing" finding means the tested response did not carry the header.</p>
+<p>If the finding stays after your change, look for these causes:</p>
+<ul>
+<li>The tested URL is answered by another path, a proxy or a CDN that never sees your rule.</li>
+<li>An nginx <code>location</code> block defines its own <code>add_header</code> and drops the inherited one.</li>
+<li>The response is a redirect or error and the rule lacks <code>always</code>.</li>
+<li>A CDN rule or backend overwrites the value.</li>
+</ul>
+<p>The <a href="https://owasp.org/projects/secure-headers-project">OWASP Secure Headers Project</a> describes the other response headers worth reviewing.</p>
+
+<h2>Monitor the header after you set it</h2>
+<p>A config change can be reverted by a deploy or a CDN edit without anyone noticing. <a href="/">EdgeScope</a> has an <a href="/docs#header-monitor">HTTPS header monitor</a> for exactly this header. Call <code>esc_header_monitor</code> over MCP, or send the same JSON with your key to <code>POST /v1/sites/https-header-monitor</code>:</p>
+<pre><code>{
+  "domain": "example.com",
+  "header": "x-content-type-options",
+  "expected": "nosniff"
+}</code></pre>
+<p>The first matching HTTPS response saves a baseline. Repeat the request to retest. A later mismatch issues one change receipt, and a later match issues a recovery receipt linked to that change.</p>
+<p>For hosts other than edge-compliance-node.org, the monitor needs the DNS TXT authorization described in the docs. <a href="/docs#get-access">Get a free key</a> with an email address, then connect your agent with the <a href="/guides/mcp-server-setup">MCP setup guide</a>.</p>
+
+<h2>FAQ</h2>
+<h3>Can nosniff break my site?</h3>
+<p>Yes, if a script or stylesheet is served with the wrong type. With the header set, the browser blocks a script that does not arrive as a JavaScript MIME type and a stylesheet that does not arrive as <code>text/css</code>. Fix the <code>Content-Type</code> on those files rather than removing the header.</p>
+<h3>Does it affect HTML pages?</h3>
+<p>It stops the browser from treating a response as <code>text/html</code> when the <code>Content-Type</code> is missing or names a non-HTML type. Pages already sent as <code>text/html</code> load as before.</p>
+<h3>Why is the header missing on error pages and redirects?</h3>
+<p>nginx without <code>always</code> skips status codes outside its list, and Apache's default table skips locally generated non-2xx responses. Add <code>always</code> in both.</p>
+<h3>Do I set it at the origin and on Cloudflare?</h3>
+<p>One is enough. A Cloudflare Set rule replaces any value the origin sent, so a header set in both places does not end up duplicated by that rule.</p>
+<aside class="product" aria-label="EdgeScope get access">
+<div>
+<h2>Get a free EdgeScope key</h2>
+<p>Connect your agent and watch the header on the domains you run.</p>
+<a class="button-link" href="https://edge-compliance-node.org/docs#get-access">Get a free key</a>
+</div>
+<pre><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp --header "Authorization: Bearer YOUR_KEY"</code></pre>
+</aside>
+</main>
+<footer><div class="frame footer"><a href="/">Open Agents · EdgeScope</a><nav aria-label="Footer"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:support@market-insight-global.com">Contact</a></nav></div></footer>
+</body></html>
