@@ -39,11 +39,11 @@
 <h3>nginx</h3>
 <pre><code>add_header X-Content-Type-Options "nosniff" always;</code></pre>
 <p>The <a href="https://nginx.org/en/docs/http/ngx_http_headers_module.html">nginx headers module</a> allows <code>add_header</code> in the <code>http</code>, <code>server</code> and <code>location</code> contexts. Without <code>always</code>, nginx adds the header only to listed status codes such as 200, 301, 302 and 304. With <code>always</code> it is added regardless of the response code.</p>
-<p>Inheritance trips people up: a level inherits <code>add_header</code> directives from the level above only if it defines none of its own. One <code>add_header</code> inside a <code>location</code> block drops the ones you set at <code>server</code> level, so repeat the line there.</p>
+<p>Inheritance trips people up: a level inherits <code>add_header</code> directives from the level above only if it defines none of its own. One <code>add_header</code> inside a <code>location</code> block drops the ones you set at <code>server</code> level, so repeat the line there. The reverse matters too: adding this line to a block that had no <code>add_header</code> drops every inherited header, such as HSTS and Content-Security-Policy. Keep it beside your existing headers, or repeat them all in that block. Run <code>nginx -t</code>, reload, and check that every header is still sent.</p>
 
 <h3>Apache</h3>
 <pre><code>Header always set X-Content-Type-Options "nosniff"</code></pre>
-<p>This needs <a href="https://httpd.apache.org/docs/2.4/mod/mod_headers.html">mod_headers</a> and works in server config, a virtual host, a directory section or <code>.htaccess</code>. Apache keeps two header tables. The default <code>onsuccess</code> table skips locally generated non-2xx responses, such as redirects, and headers set by proxied or CGI backends. <code>always</code> covers them.</p>
+<p>This needs <a href="https://httpd.apache.org/docs/2.4/mod/mod_headers.html">mod_headers</a> and works in server config, a virtual host, a directory section or <code>.htaccess</code>. Apache keeps two header tables. The default <code>onsuccess</code> table skips locally generated non-2xx responses, such as redirects, and headers set by proxied or CGI backends. <code>always</code> covers them. The tables are separate, so a header your application already sends can appear twice. If it does, put <code>Header onsuccess unset X-Content-Type-Options</code> above this line.</p>
 
 <h3>Cloudflare</h3>
 <p>In the dashboard, create a <a href="https://developers.cloudflare.com/rules/transform/response-header-modification/">Response Header Transform Rule</a> and choose the <strong>Set static</strong> operation:</p>

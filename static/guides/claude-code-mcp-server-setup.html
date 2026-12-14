@@ -28,7 +28,7 @@
 
 <h2>Add the server with claude mcp add</h2>
 <p>HTTP is the recommended transport for remote MCP servers, and EdgeScope's endpoint is Streamable HTTP. The command takes a name (<code>edgescope</code>), the URL and one <code>--header</code> for the bearer key.</p>
-<p>The command writes to local scope. Add <code>--scope project</code> to share the server with your team, or <code>--scope user</code> to keep it for yourself.</p>
+<p>The command writes to local scope. Add <code>--scope project</code> to share the server with your team (replace the key in <code>.mcp.json</code> with <code>${EDGESCOPE_KEY}</code> before you commit), or <code>--scope user</code> to keep it for yourself.</p>
 
 <aside class="product" aria-label="EdgeScope">
 <div>
@@ -47,12 +47,13 @@
       "type": "http",
       "url": "https://edge-compliance-node.org/mcp",
       "headers": {
-        "Authorization": "Bearer YOUR_KEY"
+        "Authorization": "Bearer ${EDGESCOPE_KEY}"
       }
     }
   }
 }</code></pre>
-<p>The <code>type</code> field is required. <code>streamable-http</code> works as an alias for <code>http</code>. The key sits in the file as written, so commit it only if your team may share that key.</p>
+<p>The <code>type</code> field is required. <code>streamable-http</code> works as an alias for <code>http</code>.</p>
+<p>Claude Code replaces <code>${EDGESCOPE_KEY}</code> with that environment variable, so each person sets their own key and the file holds no secret. Never commit a real key. Set it in your shell before you start Claude Code: <code>export EDGESCOPE_KEY=YOUR_KEY</code>.</p>
 <p>The same entry works from the command line with <code>claude mcp add-json</code>, which takes the object inside <code>mcpServers</code>:</p>
 <pre><code>claude mcp add-json edgescope '{"type":"http","url":"https://edge-compliance-node.org/mcp","headers":{"Authorization":"Bearer YOUR_KEY"}}'</code></pre>
 
