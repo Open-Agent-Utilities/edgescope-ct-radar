@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CertStream explained for domain owners</title>
+<meta name="description" content="Learn how CertStream delivers Certificate Transparency updates, what the domain names in each event mean, and how to check your server’s certificate.">
+<link rel="canonical" href="https://edge-compliance-node.org/blog/certstream">
+<meta property="og:title" content="CertStream explained for domain owners">
+<meta property="og:description" content="Learn how CertStream delivers Certificate Transparency updates, what the domain names in each event mean, and how to check your server’s certificate.">
+<meta property="og:url" content="https://edge-compliance-node.org/blog/certstream">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="EdgeScope">
+<meta property="og:image" content="https://edge-compliance-node.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="CertStream explained for domain owners">
+<meta name="twitter:image" content="https://edge-compliance-node.org/og.png">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/assets/public-tool.css">
+</head><body><a class="skip" href="#main">Skip to content</a>
+<header><div class="frame header"><a class="brand" href="/">EdgeScope</a><nav aria-label="Primary"><a href="/subdomain-finder">Subdomain finder</a><a href="/guides/mcp-server-setup">MCP setup</a><a href="/docs">API docs</a></nav></div></header>
+<main id="main" class="frame guide">
+<div class="intro">
+<h1>CertStream explained for domain owners</h1>
+<p><a href="https://github.com/CaliDog/certstream-server">CertStream</a> combines entries from multiple Certificate Transparency (CT) logs into a single WebSocket feed. An update containing your hostname shows that a log recorded it. During a <a href="https://www.rfc-editor.org/rfc/rfc8446.html#section-4.4.2">live TLS handshake</a> for that exact hostname, you can inspect the certificate your server presents without sending an HTTP request.</p>
+</div>
+
+<h2>How the CertStream feed works</h2>
+<p><a href="https://certificate.transparency.dev/howctworks/">Certificate Transparency logs</a> are public, append-only records of certificates and precertificates. CertStream watches those logs for new entries, parses the certificate data and sends updates to connected clients.</p>
+<p>Use a running CertStream instance that delivers <code>certificate_update</code> messages. To run one locally, follow <a href="https://github.com/CaliDog/certstream-server#getting-started">CaliDog’s server setup</a>. If you keep the default port, enter <code>ws://localhost:4000/</code> at the WebSocket prompt below.</p>
+<p>Install the <a href="https://github.com/CaliDog/certstream-python">CertStream Python client</a> in your Python environment.</p>
+<pre><code>python -m pip install certstream</code></pre>
+<p>Run this script and enter the WebSocket URL, then a domain you own without a scheme or path. The callback checks every name in the <a href="https://github.com/CaliDog/certstream-python#usage">Python client’s <code>all_domains</code> list</a> and prints the source log beside each match for your domain or its subdomains.</p>
+<pre tabindex="0"><code>import certstream
+
+url = input("WebSocket URL: ").strip()
+domain = input("Your domain: ").strip().lower().rstrip(".")
+if not domain:
+    raise SystemExit("Enter a domain you own.")
+
+def on_message(message, context):
+    if message["message_type"] != "certificate_update":
+        return
+    data = message["data"]
+    for name in data["leaf_cert"]["all_domains"]:
+        host = name.lower().rstrip(".")
+        if host == domain or host.endswith("." + domain):
+            print(data["source"]["name"], name)
+
+certstream.listen_for_events(
+    on_message, url=url
+)</code></pre>
+<p>Start with the <code>message_type</code> field in each message.</p>
+<ul>
+<li><strong><code>heartbeat</code></strong> messages are <a href="https://raw.githubusercontent.com/CaliDog/certstream-python/master/certstream/core.py">filtered out by default</a>. Pass <code>skip_heartbeats=False</code> to <code>listen_for_events</code> to receive them in your callback if the server sends them. Their absence alone doesn’t mean the connection dropped.</li>
+<li><strong><code>certificate_update</code></strong> carries the certificate details. Look in <code>data.leaf_cert.all_domains</code> for the names on the certificate and in <code>data.source.name</code> for the log that recorded it.</li>
+</ul>
+<p>The script stays silent when the list is empty or no names match. To confirm that updates are arriving, temporarily add <code>print(data["source"]["name"])</code> just before the loop.</p>
+<p>The <a href="https://raw.githubusercontent.com/CaliDog/certstream-server/master/lib/certstream/ct_watcher.ex">CertStream server</a> sets <code>data.seen</code> from its own clock when it processes an entry, so even an old entry in a backlog can look recent.</p>
+<p>The original CT entry’s timestamp marks when the log accepted the submission and issued a Signed Certificate Timestamp (SCT). The log can add the entry to its Merkle tree later, within the <a href="https://certificate.transparency.dev/howctworks/">Maximum Merge Delay</a>. The <a href="https://raw.githubusercontent.com/CaliDog/certstream-server/master/lib/certstream/ct_parser.ex">parser</a> discards the original timestamp.</p>
+<p>The root WebSocket path <code>/</code> provides the parsed fields you need to review names and omits the encoded certificate. The <a href="https://github.com/CaliDog/certstream-server">server’s <code>/full-stream</code> path</a> includes <code>data.leaf_cert.as_der</code>, the Base64-encoded DER certificate or precertificate. Decode the Base64 value before passing the bytes to a DER parser.</p>
+
+<aside class="product" aria-label="EdgeScope">
+<div>
+<h2>Ask your agent about the domains you run</h2>
+<p>EdgeScope lists subdomains from Certificate Transparency logs and reports TLS posture, over REST or MCP.</p>
+<p><a href="/guides/claude-code-mcp-server-setup">Claude Code setup</a> is optional for the REST walkthrough. The <a href="https://code.claude.com/docs/en/quickstart">CLI</a> command shown registers EdgeScope <a href="https://code.claude.com/docs/en/mcp">privately for you in this project</a>. A project’s <code>.mcp.json</code> can be shared with the team.</p>
+<p>Keep your <a href="/docs#get-access">free key</a> out of commands, shell history, configuration files and version control. In <code>.mcp.json</code>, use <code>Bearer ${EDGESCOPE_KEY}</code>. Before supplying the key through the environment, verify that the authorization header goes only to <code>https://edge-compliance-node.org/mcp</code>. Approve only servers you trust.</p>
+<a class="button-link" href="https://edge-compliance-node.org/">See what EdgeScope does</a>
+</div>
+<pre tabindex="0"><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp --header "Authorization: Bearer YOUR_KEY"</code></pre>
+</aside>
+
+<h2>How to check the certificate your server presents</h2>
+<p>Choose a concrete public hostname you control. If the update lists <code>*.example.com</code>, check the actual host, such as <code>www.example.com</code>. The <a href="/subdomain-finder">subdomain finder</a> can help you review other names observed in CT logs for your domain.</p>
+<p>The <a href="https://raw.githubusercontent.com/CaliDog/EasySSL/master/lib/easy_ssl.ex"><code>all_domains</code> list</a> combines the subject’s Common Name with DNS subject alternative names. Check the <a href="https://www.rfc-editor.org/rfc/rfc9525.html#section-6.3">DNS subject alternative names</a> for coverage. A Common Name alone is insufficient.</p>
+<p>Use the <a href="/docs">EdgeScope API</a> to check the TLS certificate that the HTTPS service presents on port 443.</p>
+<pre><code>GET /v1/certs/{domain}/tls-posture</code></pre>
+<ol>
+<li>Replace <code>{domain}</code> with your hostname. Send the request to <code>https://edge-compliance-node.org</code> with the header <code>Authorization: Bearer YOUR_KEY</code>, replacing <code>YOUR_KEY</code> with your API key. Keep the API key itself private.</li>
+<li>Read <code>data.status</code>. When it is <code>verified</code>, compare <code>data.expires_utc</code> with the UTC expiry time on the certificate you expected to deploy. If <code>data.issuer</code> is present and nonempty, compare it with the issuing organization.</li>
+<li>Check <code>data.days_remaining</code>. EdgeScope sets <code>data.expiring_soon</code> to <code>true</code> when fewer than 21 days remain.</li>
+</ol>
+<p>A status of <code>invalid</code> means certificate verification failed. A status of <code>unknown</code> means EdgeScope couldn’t complete the check. Read <code>data.note</code> for the reason and retry an inconclusive check.</p>
+<p>If the check succeeds but still shows the old expiry date, review the deployment for that hostname.</p>
+<p>Matching issuer and expiry alone cannot establish that two certificates are identical. Request an <a href="/docs#release-proof">HTTPS release proof</a> from <a href="/">EdgeScope</a> with <code>POST /v1/releases/proof</code>. The receipt covers the root response from one public IPv4 edge.</p>
+<p>Send the headers <code>Authorization: Bearer YOUR_KEY</code> and <code>Content-Type: application/json</code>, using your API key in place of <code>YOUR_KEY</code>. Send <code>{"domain":"www.example.com"}</code> as the JSON body, replacing <code>www.example.com</code> with your hostname.</p>
+<p>If the release proof request returns a challenge, publish the exact DNS TXT record it specifies to authorize your hostname for that API key. Once DNS has updated, retry the release proof request with the same hostname and key.</p>
+<p>When <code>data.tls.status</code> is <code>verified</code>, compare <code>data.tls.leaf_sha256</code> with the <a href="https://docs.openssl.org/3.5/man1/openssl-x509/">SHA-256 fingerprint</a> of the leaf certificate you deployed. For a PEM file named <code>certificate.pem</code>, run this command.</p>
+<pre tabindex="0"><code>openssl x509 -in certificate.pem -noout -fingerprint -sha256</code></pre>
+<p>Both values are SHA-256 digests of the DER-encoded leaf certificate. Ignore colons and letter case when comparing the hexadecimal digits.</p>
+
+<h2>Why a Certificate Transparency entry can appear before deployment</h2>
+<p>A certificate binds a domain to a public key. In the <a href="https://certificate.transparency.dev/howctworks/">CT issuance process</a>, a certificate authority checks the request and creates a precertificate with that binding. A special extension prevents browsers from accepting the precertificate as the website’s certificate.</p>
+<p>The authority submits the precertificate to a log. The log returns a Signed Certificate Timestamp (SCT), a promise to include the entry within the log’s time limit. The authority can then sign the final certificate and deliver it to the server operator.</p>
+<p>The operator still has to deploy it. During a renewal, you might see the precertificate in the feed while visitors still receive the previous certificate. The SCT deadline applies only to the log.</p>
+
+<h2>FAQ</h2>
+<h3>Why can one certificate appear in multiple logs?</h3>
+<p>Browser policies influence how many logs a certificate authority uses and which ones it chooses. A single issuance can therefore produce entries in several logs. Two updates with different values for <code>data.source.name</code> can describe the same renewal.</p>
+<h3>Does the CertStream Python client reconnect after a disconnection?</h3>
+<p>Yes, the <a href="https://github.com/CaliDog/certstream-python">Python client</a> supports automatic reconnection. You can register <code>on_error</code> and <code>on_open</code> handlers to record connection errors and see when the connection opens again.</p>
+<h3>Does a listed hostname mean the website is reachable?</h3>
+<p>No. A retired hostname can remain in a public log. For a host you control, the <a href="/docs#reachability">HTTPS reachability check</a> reports the address family and outcome of each connection attempt. If an attempt fails, the result shows which stage failed.</p>
+<aside class="product" aria-label="EdgeScope get access">
+<div>
+<h2>Get a free EdgeScope key</h2>
+<p>Connect your agent to check certificate issuers and expiry dates for the domains you run.</p>
+<a class="button-link" href="https://edge-compliance-node.org/docs#get-access">Get a free key</a>
+</div>
+<pre tabindex="0"><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp --header "Authorization: Bearer YOUR_KEY"</code></pre>
+</aside>
+</main>
+<footer><div class="frame footer"><a href="/">Open Agents · EdgeScope</a><nav aria-label="Footer"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:support@market-insight-global.com">Contact</a></nav></div></footer>
+</body></html>
