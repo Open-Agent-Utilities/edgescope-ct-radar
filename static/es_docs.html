@@ -352,8 +352,9 @@ curl -H "Authorization: Bearer es_KEY" \
 <h2>Tier limits</h2>
 <table><tr><th>Tier</th><th>Calls/mo</th><th>Watched domains</th><th>CT sampling target</th></tr>
 <tr><td>Scout</td><td>30</td><td>3</td><td>Daily</td></tr>
-<tr><td>Watchdog</td><td>1,000</td><td>25</td><td>Daily</td></tr>
-<tr><td>SOC</td><td>5,000</td><td>250</td><td>Daily</td></tr></table>
+<tr><td>Starter</td><td>400</td><td>10</td><td>Daily</td></tr>
+<tr><td>Builder</td><td>1,000</td><td>25</td><td>Daily</td></tr>
+<tr><td>Pro</td><td>5,000</td><td>100</td><td>Daily</td></tr></table>
 
 <!-- public-tools-start -->
 <section><h2>Public tools</h2><ul><li><a href="/subdomain-finder">Subdomain finder</a></li></ul><p>Agent example: call <code>esc_subdomains</code> with <code>{"domain":"example.com"}</code>. REST: <code>GET /v1/certs/example.com/subdomains</code> with your API key. Use <code>status</code>, <code>truncated</code> and each observation’s separate timestamps. To verify a site deploy, use <a href="#release-proof">HTTPS release proof</a>. See <a href="#wordpress-presence">WordPress presence</a> for a check backed by homepage signals. Use the <a href="#header-monitor">HTTPS header monitor</a> to retest against a saved baseline. Use <a href="#reachability">HTTPS reachability</a> to diagnose an outage and verify recovery. Use the <a href="#domain-lookalike">domain lookalike comparison</a> to review a supplied hostname. Use the <a href="#script-inventory">homepage script inventory</a> to save a deployment baseline.</p></section>
