@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Certificate inventory for SSL/TLS certificates</title>
+<meta name="description" content="Build a certificate inventory for your domains. Find deployed TLS certificates, record issuers and expiry dates, assign owners and track renewals.">
+<link rel="canonical" href="https://edge-compliance-node.org/blog/certificate-inventory">
+<meta property="og:title" content="Certificate inventory for SSL/TLS certificates">
+<meta property="og:description" content="Build a certificate inventory for your domains. Find deployed TLS certificates, record issuers and expiry dates, assign owners and track renewals.">
+<meta property="og:url" content="https://edge-compliance-node.org/blog/certificate-inventory">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="EdgeScope">
+<meta property="og:image" content="https://edge-compliance-node.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Certificate inventory for SSL/TLS certificates">
+<meta name="twitter:image" content="https://edge-compliance-node.org/og.png">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/assets/public-tool.css">
+</head><body><a class="skip" href="#main">Skip to content</a>
+<header><div class="frame header"><a class="brand" href="/">EdgeScope</a><nav aria-label="Primary"><a href="/subdomain-finder">Subdomain finder</a><a href="/guides/mcp-server-setup">MCP setup</a><a href="/docs">API docs</a></nav></div></header>
+<main id="main" class="frame guide">
+<div class="intro">
+<h1>Certificate inventory for SSL/TLS certificates</h1>
+<p>A certificate inventory tracks each TLS certificate, where it’s installed, who issued it, when it expires and who handles renewal. Start with names from public certificate logs, check what each host serves and compare the results with your internal records.</p>
+</div>
+
+<h2>What belongs in a certificate inventory</h2>
+<p>Keep one record per certificate and link it to each installation. If your primary and backup load balancers use the same certificate, you have one certificate to renew and two places to check after renewal.</p>
+<ul>
+<li><strong>Identity.</strong> Save the SHA-256 fingerprint of the leaf certificate so you can recognize the same certificate across deployments. With <a href="https://docs.openssl.org/3.5/man1/openssl-x509/">OpenSSL</a>, specify <code>-sha256</code> because <code>openssl x509 -fingerprint</code> defaults to SHA-1.</li>
+<li><strong>Covered names.</strong> Copy every <a href="https://www.rfc-editor.org/rfc/rfc9525.html">DNS name in the subjectAltName extension</a>. One certificate can cover several hostnames.</li>
+<li><strong>Issuer and validity.</strong> Record the issuing certificate authority (CA), the start of the validity period and the expiry date and time in UTC.</li>
+<li><strong>Installations.</strong> List the service, environment, hostname, port and device or managed service that presents the certificate. Date each observation.</li>
+<li><strong>Renewal owner.</strong> Name the team responsible for renewal, how to reach it and when it plans to replace the certificate.</li>
+</ul>
+<p>Keep private keys and API credentials out of the inventory.</p>
+
+<aside class="product" aria-label="EdgeScope">
+<div>
+<h2>Ask your agent about the domains you run</h2>
+<p>EdgeScope lists subdomains from Certificate Transparency logs and reports TLS posture, over REST or MCP.</p>
+<p>Add this configuration to <code>.mcp.json</code> in your project root. Use your secret manager to set <code>EDGESCOPE_API_KEY</code> in the environment before launching Claude Code. Review and approve the EdgeScope project server when prompted.</p>
+<a class="button-link" href="https://edge-compliance-node.org/">See what EdgeScope does</a>
+</div>
+<pre tabindex="0"><code>{
+  "mcpServers": {
+    "edgescope": {
+      "type": "http",
+      "url": "https://edge-compliance-node.org/mcp",
+      "headers": {
+        "Authorization": "Bearer ${EDGESCOPE_API_KEY}"
+      }
+    }
+  }
+}</code></pre>
+</aside>
+
+<h2>How to find certificates for your domain</h2>
+<p>Enter a domain you own in the <a href="/subdomain-finder">EdgeScope subdomain finder</a> and select <strong>Find subdomains</strong>. Review the names and observation dates under <strong>Results</strong>. The finder displays up to 30 names, so check whether it capped the list.</p>
+<p><a href="https://certificate.transparency.dev/howctworks/">Certificate Transparency (CT) logs</a> include certificates and precertificates. A CA can log a precertificate before it delivers the final certificate. Treat each name as a lead until you confirm a deployment. The <a href="/blog/certstream">CertStream guide</a> explains how to read an individual update.</p>
+<p>For a repeatable lookup, <a href="/docs#get-access">get an API key</a> by verifying your email. In your HTTP client, use the key as a Bearer token in the <code>Authorization</code> header for requests to <code>https://edge-compliance-node.org</code>. Supply the key privately and keep it out of command arguments and shell history.</p>
+<pre tabindex="0"><code>GET /v1/certs/{domain}/subdomains</code></pre>
+<p>Replace <code>{domain}</code> with your domain, such as <code>example.com</code>. Read <code>status</code> and <code>truncated</code> before updating your list. If the lookup fails or returns a partial sample, preserve earlier names and flag the gap for review.</p>
+
+<h2>Check the issuer and expiry of each deployed certificate</h2>
+<p>Replace <code>{domain}</code> in the <a href="/docs">TLS posture request</a> with the full public hostname you control. For example, use <code>api.example.com</code> to check the API host under <code>example.com</code>.</p>
+<pre tabindex="0"><code>GET /v1/certs/{domain}/tls-posture</code></pre>
+<p>For a verified result on port 443, record the hostname, the time you sent the request, the issuer organization if present, <code>expires_utc</code> and <code>days_remaining</code>. Send any expiry warning to the renewal owner.</p>
+<p>If <code>data.status</code> is <code>invalid</code>, flag the certificate verification failure for the responsible owner. If it’s <code>unknown</code>, the check was unavailable, so retry it. In either case, retain the last successful observation with its original date.</p>
+<p>Matching issuer and expiry alone cannot identify a certificate. To verify a deployment, request an <a href="/docs#release-proof">HTTPS release proof</a> with the same authorization header and your hostname in the JSON body.</p>
+<pre tabindex="0"><code>POST /v1/releases/proof
+Content-Type: application/json
+
+{"domain":"api.example.com"}</code></pre>
+<p>For your own host, publish the exact DNS TXT record from the challenge and retry with the same hostname and key. Compare <code>data.tls.leaf_sha256</code> with the SHA-256 fingerprint in your inventory only when <code>data.tls.status</code> is <code>verified</code>. The receipt covers one public IPv4 edge, so check other installations separately.</p>
+
+<h2>How to audit a certificate inventory</h2>
+<ol>
+<li><strong>Start with issuance records.</strong> Compare each CA’s records with your inventory. For an issued certificate with no known installation, ask the requesting team whether deployment is pending or the service has retired.</li>
+<li><strong>Work back from the services.</strong> Review deployment configurations for internal services, public endpoints and backup systems. Add missing installations even if the hostname never appeared in your CT sample.</li>
+<li><strong>Resolve discrepancies.</strong> If the backup load balancer still serves the old certificate, keep the renewal open until its owner verifies the replacement. Assign a reviewer and follow-up date to every unknown result or missing owner.</li>
+<li><strong>Review outstanding renewals.</strong> Sort active installations by expiry. For a certificate issuer report, filter by domain and read the full issuer distinguished name from each certificate before grouping by CA. Several CAs can share an organization name. Count distinct fingerprints separately from installations and keep the dated observations behind each count.</li>
+</ol>
+
+<h2>How to keep your certificate inventory up to date</h2>
+<p>At issuance or renewal, add the new fingerprint and validity dates. After deployment, update each installation as you verify it. When a service retires, record its removal date and check for other installations before retiring the certificate record.</p>
+<p>To discover new names, register a <a href="/docs#ct-watch">CT watch</a> for your domain. Email alerts require a verified inbox and DNS proof. Opt in to email, publish the returned TXT record, repeat registration and leave the record in place.</p>
+<p><a href="/">EdgeScope</a> aims to sample up to 200 names per domain daily. The first complete sample sets a silent baseline. Later samples can trigger an email when the watch first sees a name.</p>
+<p>Schedule expiry checks separately. A renewal can reuse all the same names without triggering a new-name alert.</p>
+
+<h2>FAQ</h2>
+<h3>Where are my certificates stored?</h3>
+<p>Start where the service handles TLS. Follow its configuration to the certificate file, keystore entry or managed certificate it references. Save that location in the installation record so the next owner can find it.</p>
+<h3>How do I inventory a wildcard certificate?</h3>
+<p>Record the wildcard as written and list the actual hosts using it. Under <a href="https://www.rfc-editor.org/rfc/rfc9525.html">RFC 9525</a>, the wildcard occupies the entire leftmost label and matches exactly one label. The pattern <code>*.example.com</code> covers <code>api.example.com</code> but excludes <code>example.com</code> and <code>dev.api.example.com</code>.</p>
+<h3>Should I keep expired certificates in the inventory?</h3>
+<p>Keep historical records linked to their replacements so you can reconstruct a renewal. If a service still presents an expired certificate, keep that installation on the active issue list until the owner verifies the fix.</p>
+<h3>When should I switch from a spreadsheet to a certificate inventory tool?</h3>
+<p>A spreadsheet can work while one team can reconcile every change by hand. If updates routinely miss backup systems or stall between teams, look for software that tracks installations separately and routes renewal tasks to their owners.</p>
+<aside class="product" aria-label="EdgeScope certificate checks">
+<div>
+<h2>Check your domains with EdgeScope</h2>
+<p>Connect your agent to find public hostnames and check the issuer and expiry of the certificates they serve.</p>
+<p>Add this configuration to <code>.mcp.json</code> in your project root. Use your secret manager to set <code>EDGESCOPE_API_KEY</code> in the environment before launching Claude Code. Review and approve the EdgeScope project server when prompted.</p>
+<a class="button-link" href="https://edge-compliance-node.org/">Explore EdgeScope</a>
+</div>
+<pre tabindex="0"><code>{
+  "mcpServers": {
+    "edgescope": {
+      "type": "http",
+      "url": "https://edge-compliance-node.org/mcp",
+      "headers": {
+        "Authorization": "Bearer ${EDGESCOPE_API_KEY}"
+      }
+    }
+  }
+}</code></pre>
+</aside>
+</main>
+<footer><div class="frame footer"><a href="/">Open Agents · EdgeScope</a><nav aria-label="Footer"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:support@market-insight-global.com">Contact</a></nav></div></footer>
+</body></html>
