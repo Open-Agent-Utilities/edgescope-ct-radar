@@ -16,7 +16,7 @@ jobs:
   pci-audit:
     runs-on: ubuntu-latest
     steps:
-      - uses: Open-Agent-Utilities/edgescope-api@live
+      - uses: Open-Agent-Utilities/edgescope-ct-radar@live
         with:
           url: "https://shop.example.com/checkout"
           api_key: ${{ secrets.EDGESCOPE_API_KEY }} # optional for preview
