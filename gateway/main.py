@@ -25,6 +25,10 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
+import sys as _oa_sys
+if "/home/hermes/apps/_shared" not in _oa_sys.path:
+    _oa_sys.path.insert(0, "/home/hermes/apps/_shared")
+import rapidapi_auth, openapi_polish
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.openapi.docs import get_redoc_html
 from fastapi.middleware.cors import CORSMiddleware
@@ -183,6 +187,9 @@ def invoice_seen(ext):
     return conn().execute("SELECT 1 FROM invoices WHERE external_id=?", (ext,)).fetchone() is not None
 
 async def auth_dep(request: Request, authorization: str | None = Header(default=None)):
+    rapid = rapidapi_auth.authenticate_rapidapi(request, "edgescope", valid_tiers=("starter", "builder", "pro"))
+    if rapid is not None:
+        return rapid, 100_000
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, detail={"error": "missing_api_key", **_KEY_SIGNUP_HELP})
     raw = authorization.partition(" ")[2].strip()
@@ -1421,3 +1428,6 @@ async def supplied_script_drift(request: Request, authpair: tuple = Depends(auth
         except ValueError as error:
             raise HTTPException(400, detail=str(error)) from None
     return ownership_result(request, row, {**prefix, **result}, proof_only=(action == "authorize"))
+
+
+openapi_polish.polish_openapi(app, server_url="https://edge-compliance-node.org", title="EdgeScope PCI 4.0.1 Compliance Node API", version="2.0.0", public_v1_paths=("/v1/receipts/verify", "/v1/pci/csp-report/{site_token}"))
