@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PCI DSS 4.0.1 Requirements 6.4.3 &amp; 11.6.1: Script &amp; Header Monitoring Guide | EdgeScope</title>
+<meta name="description" content="Practical engineering guide to PCI DSS 4.0.1 Requirements 6.4.3 and 11.6.1: why you must not pin SRI on Stripe.js, removing GTM from checkouts, Reporting-Endpoints vs report-uri, Cloudflare Worker enforcement, and signed QSA receipts.">
+<link rel="canonical" href="https://edge-compliance-node.org/blog/pci-dss-6-4-3-11-6-1-script-header-monitoring">
+<meta property="og:title" content="PCI DSS 4.0.1 Requirements 6.4.3 &amp; 11.6.1: Script &amp; Header Monitoring Guide">
+<meta property="og:description" content="Hybrid PCI DSS 4.0.1 implementation guide covering Stripe.js SRI rules, GTM removal, CSP Reporting-Endpoints, Cloudflare Workers, and Ed25519 QSA evidence.">
+<meta property="og:url" content="https://edge-compliance-node.org/blog/pci-dss-6-4-3-11-6-1-script-header-monitoring">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="EdgeScope">
+<meta property="og:image" content="https://edge-compliance-node.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="PCI DSS 4.0.1 Requirements 6.4.3 &amp; 11.6.1 Guide">
+<meta name="twitter:image" content="https://edge-compliance-node.org/og.png">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/assets/public-tool.css?v=20261220e">
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "22ab93d73734411f80b3c9e38cd035c1"}'></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header><div class="frame header"><a class="brand" href="/">EdgeScope</a><nav aria-label="Primary"><a href="/#audit">PCI 4.0.1 Audit</a><a href="/#pricing">Pricing</a><a href="/guides/index">Guides</a><a href="/docs">API docs</a></nav></div></header>
+<main id="main" class="frame guide">
+<div class="intro">
+<h1>PCI DSS 4.0.1 Requirements 6.4.3 &amp; 11.6.1: Practical Script &amp; Header Monitoring</h1>
+<p>PCI DSS 4.0.1 Requirements 6.4.3 and 11.6.1 took full mandatory effect on March 31, 2025. Every e-commerce merchant accepting card data through a browser must authorize and verify payment-page scripts (6.4.3) and run automated tamper-detection checks on both HTTP security headers and script contents at least once every seven days (11.6.1).</p>
+</div>
+
+<h2>Why static SRI breaks Stripe.js and rolling payment SDKs</h2>
+<p>A common engineering mistake when rushing for 6.4.3 compliance is adding <code>integrity="sha384-..."</code> to <code>https://js.stripe.com/v3/</code>, PayPal SDKs, or Adyen Drop-in. Rolling payment SDKs deploy unversioned security updates on the same URL. Pinning a static Subresource Integrity hash on a rolling payment SDK will cause browsers to block the script and break your live checkout on the vendor's next deploy.</p>
+<ul>
+<li><strong>Versioned third-party scripts (e.g. CDN libraries):</strong> Pin static <code>integrity="sha384-..." crossorigin="anonymous"</code> tags computed from live bytes.</li>
+<li><strong>Rolling payment SDKs (Stripe, PayPal, Adyen, Braintree, Square):</strong> Do NOT pin static SRI. Authorize the exact host in an enforcing <code>Content-Security-Policy</code> (<code>script-src</code>, <code>frame-src</code>, <code>connect-src</code>), document written business justification, and run continuous 11.6.1 header and real-user CSP telemetry.</li>
+<li><strong>Tag managers and marketing pixels (GTM, Meta Pixel, Hotjar):</strong> Remove them from card-entry pages completely. A single compromised GTM container can inject arbitrary unreviewed scripts into a payment form.</li>
+</ul>
+
+<aside class="product" aria-label="EdgeScope live audit">
+<div>
+<h2>Run a live PCI 4.0.1 pre-audit right now</h2>
+<p>EdgeScope audits your payment URL in seconds, excludes rolling payment SDKs from SRI safely, flags GTM pixels, generates a strict CSP + Cloudflare Worker, and signs an Ed25519 QSA receipt.</p>
+<a class="btn-link" href="/#audit">Run Live PCI 4.0.1 Audit</a>
+</div>
+<pre><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp</code></pre>
+</aside>
+
+<h2>Reporting-Endpoints vs. legacy report-uri (and filtering extension noise)</h2>
+<p>Synthetic headless crawlers often get blocked by checkout WAFs and miss scripts injected conditionally for real shoppers. Pairing server-side header/script fingerprinting with a real-user browser CSP collector captures unauthorized execution attempts from real sessions:</p>
+<pre><code>Content-Security-Policy: default-src 'self'; script-src 'self' https://js.stripe.com; frame-src 'self' https://js.stripe.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; report-uri https://edge-compliance-node.org/v1/pci/csp-report/YOUR_SITE_TOKEN; report-to edgescope-pci
+Reporting-Endpoints: edgescope-pci="https://edge-compliance-node.org/v1/pci/csp-report/YOUR_SITE_TOKEN"</code></pre>
+<p>EdgeScope's collector ingests both legacy <code>application/csp-report</code> and modern <code>application/reports+json</code> payloads and automatically separates noisy browser extensions (<code>chrome-extension://</code>, <code>moz-extension://</code>, <code>safari-extension://</code>) from genuine unauthorized script origins.</p>
+
+<h2>Enforcing 11.6.1 headers at the edge with a Cloudflare Worker</h2>
+<p>Deploy a thin Cloudflare Worker on your checkout path (<code>/checkout*</code>) to guarantee <code>Content-Security-Policy</code>, <code>Reporting-Endpoints</code>, <code>Strict-Transport-Security</code>, <a href="/blog/x-content-type-options"><code>X-Content-Type-Options: nosniff</code></a>, <code>X-Frame-Options</code>, and <code>Referrer-Policy</code> never silently drop during an origin deploy. Our <a href="/#audit">live PCI 4.0.1 auditor</a> auto-generates a ready-to-paste Worker tailored to your page's exact observed scripts and iframes.</p>
+
+<h2>2026 PCI DSS 4.0.1 monitoring tools compared</h2>
+<div class="compare">
+<table>
+<thead><tr><th scope="col">Provider</th><th scope="col">2026 Pricing</th><th scope="col">6.4.3 Script &amp; SRI</th><th scope="col">Real-User CSP Collector</th><th scope="col">Ed25519 QSA Receipt &amp; MCP</th></tr></thead>
+<tbody>
+<tr><th scope="row"><a href="/">EdgeScope</a></th><td>Free (15 keyless MCP/day); Starter €49/mo (10 URLs, 50k CSP reports)</td><td>Yes (rolling SDK-safe)</td><td>Yes (legacy + Reporting API)</td><td>Yes (both included)</td></tr>
+<tr><th scope="row">cside</th><td>From $99/mo baseline business tier</td><td>Proxy-based</td><td>Proxy telemetry</td><td>No</td></tr>
+<tr><th scope="row">Report URI Business</th><td>$197.99/mo monthly ($164.99/mo annual, 3 domains)</td><td>CSP reports only</td><td>Yes</td><td>No</td></tr>
+<tr><th scope="row">Cloudflare Page Shield</th><td>Passive free; Client-Side Security Advanced $0.099/1k req</td><td>Enterprise / metered</td><td>Enterprise / metered</td><td>No</td></tr>
+<tr><th scope="row">Reflectiz / Feroot / Jscrambler</th><td>Custom enterprise contracts ($11k to $100k+/yr typical)</td><td>Yes</td><td>Agent / synthetic</td><td>No</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>FAQ</h2>
+<h3>Does automated scanning alone satisfy a QSA?</h3>
+<p>No tool replaces written merchant policies and justification sign-off. EdgeScope exports a 6.4.3 CSV inventory with <code>business_justification</code> and <code>authorized_by</code> columns plus an Ed25519 signed timestamped audit receipt (verifiable offline via <a href="/.well-known/edgescope-signing-key.json">our public key</a>) to give your QSA tamper-evident proof.</p>
+<h3>Can I test EdgeScope over MCP without creating an account?</h3>
+<p>Yes. Connect Claude Code, Cursor, or any MCP client to <code>https://edge-compliance-node.org/mcp</code> for 15 free keyless calls/IP/day. See the <a href="/docs">API docs</a> or <a href="/guides/mcp-server-setup">MCP setup guide</a>.</p>
+<p><a class="btn-link" href="/#audit">Audit your checkout URL free</a></p>
+</main>
+<footer><div class="frame footer"><a href="/">Open Agents · EdgeScope</a><nav aria-label="Footer"><a href="/docs">Docs</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav></div></footer>
+</body>
+</html>

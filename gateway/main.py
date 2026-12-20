@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import httpx
 import json
 import os
 import re
@@ -55,7 +56,7 @@ _CHECKOUT_AMOUNTS = {tier: euros * 100 for tier, euros in _LEGACY_PRICES_EUR.ite
 NEWS_FEEDS = []  # not used for edgescope; reserved
 CRT_URL = "https://crt.sh/?q=%.{d}&output=json"
 
-app = FastAPI(title="EdgeScope CT Radar API", version="1.0.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="EdgeScope PCI 4.0.1 Compliance Node API", version="2.0.0", docs_url=None, redoc_url=None)
 
 
 async def redoc_html(request: Request) -> HTMLResponse:
@@ -229,8 +230,7 @@ def ownership_result(request, row, result, *, proof_only=False):
 
 def _selfserve_ip_guard(request, conn_):
     """Rate-limit free key minting: 5/day per IP.Best-effort; IP from CF/XFF headers."""
-    ip = (request.headers.get("x-forwarded-for", request.headers.get("cf-connecting-ip", ""))
-          .split(",")[0].strip() or (request.client.host if request.client else "unknown"))
+    ip = _client_ip_loopback_safe(request)
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     conn_.execute("""CREATE TABLE IF NOT EXISTS key_ips(day TEXT, ip TEXT, n INT DEFAULT 0,
                      PRIMARY KEY(day, ip))""")
@@ -389,7 +389,7 @@ async def run_async(fn, *a):
 # --------------------------------------------------------------------------
 @app.get("/health")
 def health():
-    return ok({"status": "up", "service": "EdgeScope", "version": "1.0.0"})
+    return ok({"status": "up", "service": "EdgeScope", "version": "2.0.0"})
 
 @app.get("/v1/certs/{domain}/subdomains")
 async def certs_subdomains(request: Request, domain: str, limit: int = 100,
@@ -608,13 +608,13 @@ async def _create_checkout(tier, request, idempotency_key=None):
 
 @app.get("/pay/{tier}", include_in_schema=False)
 async def pay_confirmation(tier: str):
-    amount = paid_catalog.PRICE_EUROS.get(tier)
+    amount = paid_catalog.price_euros("edgescope", tier)
     if amount is None:
         raise HTTPException(404, detail={"error": "unknown_tier"})
     return checkout_action.confirmation(
         os.environ.get("STRIPE_SECRET_KEY", ""), "edgescope", tier,
         f"EdgeScope {tier.title()}", f"€{amount} per month", "/#pricing",
-        terms=paid_catalog.checkout_terms(tier),
+        terms=paid_catalog.checkout_terms(tier, product="edgescope"),
     )
 
 
@@ -622,7 +622,7 @@ async def pay_confirmation(tier: str):
 async def pay_submit(tier: str, request: Request):
     ref, _, _ = await checkout_action.form_intent(
         request, _CHECKOUT_ORIGIN, os.environ.get("STRIPE_SECRET_KEY", ""), "edgescope", tier,
-        terms=paid_catalog.checkout_terms(tier),
+        terms=paid_catalog.checkout_terms(tier, product="edgescope"),
     )
     result = await _create_checkout(tier, request, ref)
     return checkout_action.checkout_redirect(result["data"]["checkout_url"])
@@ -691,7 +691,29 @@ STATIC = BASE_DIR / "static"
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def home():
-    return HTMLResponse((STATIC / "es_home.html").read_text(), headers={"X-Content-Type-Options": "nosniff"})
+    return HTMLResponse(
+        (STATIC / "es_home.html").read_text(),
+        headers={
+            "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "strict-origin-when-cross-origin",
+            "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+            "Content-Security-Policy": (
+                "default-src 'self'; "
+                "script-src 'self' https://static.cloudflareinsights.com; "
+                "style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' https://serverdex.io data:; "
+                "connect-src 'self' https://cloudflareinsights.com; "
+                "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; "
+                "report-uri https://edge-compliance-node.org/v1/pci/csp-report/self"
+            ),
+        },
+    )
+
+@app.get("/assets/pci-home.js", include_in_schema=False)
+def pci_home_js():
+    return FileResponse(STATIC / "pci_home.js", media_type="text/javascript", headers={"Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"})
 
 @app.get("/docs", response_class=HTMLResponse)
 def docs(): return (STATIC / "es_docs.html").read_text()
@@ -721,58 +743,286 @@ from _shared_mirror import domain_lookalike, pq_release, release_proof, serving_
 
 domain_lookalike.prepare()
 
-
 _MCP_PORT = 8804
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('edgescope-ct-radar', '1.17.4', 'Certificate Transparency inventory and scheduled watch, TLS and release proof, WordPress presence, header monitoring, reachability, domain lookalikes, and homepage script inventory, comparison and drift replay.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = (
+    'edgescope-pci-node',
+    '2.0.0',
+    'Hybrid PCI DSS 4.0.1 (Requirements 6.4.3 & 11.6.1) Payment-Page Script & Header Compliance Node. Audits checkout scripts with live SHA-384 SRI calculation (excluding rolling payment SDKs), fingerprints HTTP headers, collects real-user CSP reports, generates Cloudflare Worker fixes, and issues Ed25519 signed QSA receipts.',
+)
 
-from _shared_mirror import script_compare, script_demo, script_inventory
+from _shared_mirror import script_compare, script_demo, script_inventory, rollout_replay
+import pci_engine
+import signing
 
-from _shared_mirror import rollout_replay
+_PAID_TIERS = {"starter", "builder", "pro", "watchdog", "soc"}
+_CSP_QUOTAS = {"free": 1_000, "starter": 50_000, "builder": 250_000, "pro": 1_000_000, "watchdog": 250_000, "soc": 1_000_000}
+_URL_LIMITS = {"free": 1, "starter": 10, "builder": 25, "pro": 100, "watchdog": 25, "soc": 100}
+
+def _init_pci_tables():
+    with closing(conn()) as db, db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS pci_sites(
+            site_id TEXT PRIMARY KEY,
+            owner_key_hash TEXT NOT NULL,
+            target_url TEXT NOT NULL,
+            page_host TEXT NOT NULL,
+            site_token TEXT NOT NULL UNIQUE,
+            baseline_header_fp TEXT DEFAULT '',
+            baseline_script_fp TEXT DEFAULT '',
+            created_utc TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS pci_csp_reports(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            site_id TEXT NOT NULL,
+            received_utc TEXT NOT NULL,
+            fmt TEXT NOT NULL,
+            document_uri TEXT NOT NULL,
+            blocked_uri TEXT NOT NULL,
+            violated_directive TEXT NOT NULL,
+            source_file TEXT NOT NULL,
+            disposition TEXT NOT NULL,
+            is_extension_noise INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_pci_csp_site ON pci_csp_reports(site_id, id);
+        """)
+_init_pci_tables()
+
+_pci_public_budget = PublicBudget()
+_csp_ingest_budget = PublicBudget()
+
+
+def _client_ip_loopback_safe(request: Request) -> str:
+    if request.client and request.client.host in ("127.0.0.1", "::1"):
+        cf = request.headers.get("cf-connecting-ip", "").strip()
+        if cf:
+            return cf
+    return request.client.host if request.client else "unknown"
+
+
+@app.get("/.well-known/edgescope-signing-key.json", include_in_schema=False)
+def edgescope_signing_key():
+    return JSONResponse(signing.public_key_document(), headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.post("/v1/pci/audit")
+async def ep_pci_audit(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    body = await json_object(request, max_bytes=4096)
+    mode = "production" if row["tier"] in _PAID_TIERS else "trial"
+    if body.get("demo") is True:
+        res = pci_engine.synthetic_tampered_demo(mode=mode)
+        request.state.es_key = row
+        return ok(res, ruleset_version=signing.RULESET_VERSION, mode=mode)
+    raw_url = body.get("url")
+    if not raw_url:
+        raise HTTPException(400, detail={"error": "invalid_request", "message": "Supply a public HTTP(S) url or set demo=true."})
+    try:
+        res = await pci_engine.audit_url(raw_url, mode=mode)
+    except ValueError as err:
+        raise HTTPException(400, detail={"error": "invalid_url", "message": str(err)}) from None
+    except Exception as err:
+        raise HTTPException(502, detail={"error": "upstream_fetch_failed", "message": str(err)[:160]}) from None
+    request.state.es_key = row
+    return ok(res, ruleset_version=signing.RULESET_VERSION, mode=mode)
+
+
+@app.post("/api/public/pci-audit", include_in_schema=False)
+async def ep_public_pci_audit(request: Request):
+    _pci_public_budget.spend(_client_ip_loopback_safe(request))
+    body = await json_object(request, max_bytes=4096)
+    if body.get("demo") is True:
+        return ok(pci_engine.synthetic_tampered_demo(mode="trial"), mode="trial", ruleset_version=signing.RULESET_VERSION)
+    raw_url = body.get("url")
+    if not raw_url:
+        raise HTTPException(400, detail="Enter a public HTTPS URL (e.g. https://edge-compliance-node.org/) or choose a preset.")
+    try:
+        res = await pci_engine.audit_url(raw_url, mode="trial")
+    except ValueError as err:
+        raise HTTPException(400, detail=str(err)) from None
+    except Exception:
+        raise HTTPException(502, detail="Could not fetch that URL within the safety timeout.") from None
+    return ok(res, mode="trial", ruleset_version=signing.RULESET_VERSION)
+
+
+@app.post("/v1/receipts/verify")
+async def ep_verify_receipt(request: Request):
+    body = await json_object(request, max_bytes=16384)
+    receipt = body.get("receipt", body)
+    pub_b64 = body.get("public_key_b64") if isinstance(body.get("receipt"), dict) else None
+    return ok(signing.verify_receipt(receipt, public_key_b64=pub_b64))
+
+
+@app.get("/v1/pci/sites")
+async def ep_list_pci_sites(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    with closing(conn()) as db:
+        rows = db.execute(
+            "SELECT site_id, target_url, page_host, site_token, baseline_header_fp, baseline_script_fp, created_utc "
+            "FROM pci_sites WHERE owner_key_hash=? ORDER BY created_utc DESC",
+            (row["key_hash"],),
+        ).fetchall()
+    sites = []
+    for r in rows:
+        sites.append({
+            "site_id": r["site_id"],
+            "target_url": r["target_url"],
+            "page_host": r["page_host"],
+            "site_token": r["site_token"],
+            "csp_collector_url": f"https://edge-compliance-node.org/v1/pci/csp-report/{r['site_token']}",
+            "baseline_header_fp": r["baseline_header_fp"],
+            "baseline_script_fp": r["baseline_script_fp"],
+            "created_utc": r["created_utc"],
+        })
+    return ok({"sites": sites, "count": len(sites), "limit": _URL_LIMITS.get(row["tier"], 1)})
+
+
+@app.post("/v1/pci/sites")
+async def ep_register_pci_site(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    body = await json_object(request, max_bytes=4096)
+    try:
+        clean_url, host, _ = pci_engine.normalize_public_url(body.get("url"))
+    except ValueError as err:
+        raise HTTPException(400, detail={"error": "invalid_url", "message": str(err)}) from None
+    limit = _URL_LIMITS.get(row["tier"], 1)
+    site_id = "site_" + secrets.token_hex(8)
+    site_token = secrets.token_urlsafe(24)
+    now_utc = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with closing(conn()) as db, db:
+        cnt = db.execute("SELECT COUNT(*) n FROM pci_sites WHERE owner_key_hash=?", (row["key_hash"],)).fetchone()["n"]
+        if cnt >= limit:
+            raise HTTPException(400, detail={"error": "site_limit_reached", "limit": limit, "tier": row["tier"]})
+        db.execute(
+            "INSERT INTO pci_sites(site_id, owner_key_hash, target_url, page_host, site_token, created_utc) VALUES(?,?,?,?,?,?)",
+            (site_id, row["key_hash"], clean_url, host, site_token, now_utc),
+        )
+    collector_url = f"https://edge-compliance-node.org/v1/pci/csp-report/{site_token}"
+    return ok({
+        "site_id": site_id,
+        "target_url": clean_url,
+        "page_host": host,
+        "site_token": site_token,
+        "csp_collector_url": collector_url,
+        "reporting_endpoints_header": f'edgescope-pci="{collector_url}"',
+        "report_uri_directive": f"report-uri {collector_url}; report-to edgescope-pci",
+    })
+
+
+@app.delete("/v1/pci/sites/{site_id}")
+async def ep_delete_pci_site(site_id: str, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    with closing(conn()) as db, db:
+        cur = db.execute("DELETE FROM pci_sites WHERE site_id=? AND owner_key_hash=?", (site_id, row["key_hash"]))
+        if cur.rowcount:
+            db.execute("DELETE FROM pci_csp_reports WHERE site_id=?", (site_id,))
+    return ok({"deleted": bool(cur.rowcount), "site_id": site_id})
+
+
+@app.get("/v1/pci/sites/{site_id}/reports")
+async def ep_get_pci_site_reports(site_id: str, request: Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    with closing(conn()) as db:
+        site = db.execute("SELECT site_id, target_url FROM pci_sites WHERE site_id=? AND owner_key_hash=?", (site_id, row["key_hash"])).fetchone()
+        if not site:
+            raise HTTPException(404, detail={"error": "site_not_found"})
+        real_rows = db.execute(
+            "SELECT received_utc, fmt, document_uri, blocked_uri, violated_directive, source_file, disposition "
+            "FROM pci_csp_reports WHERE site_id=? AND is_extension_noise=0 ORDER BY id DESC LIMIT 50",
+            (site_id,),
+        ).fetchall()
+        noise_cnt = db.execute(
+            "SELECT COUNT(*) n FROM pci_csp_reports WHERE site_id=? AND is_extension_noise=1",
+            (site_id,),
+        ).fetchone()["n"]
+    return ok({
+        "site_id": site_id,
+        "target_url": site["target_url"],
+        "real_violation_count": len(real_rows),
+        "extension_noise_count": noise_cnt,
+        "violations": [dict(r) for r in real_rows],
+    })
+
+
+@app.post("/v1/pci/csp-report/{site_token}", include_in_schema=False)
+async def ep_ingest_csp_report(site_token: str, request: Request):
+    # Accept both legacy application/csp-report and modern application/reports+json
+    if site_token == "self":
+        return Response(status_code=204)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", site_token):
+        return Response(status_code=404)
+    ip = _client_ip_loopback_safe(request)
+    try:
+        _csp_ingest_budget.spend(f"{site_token}:{ip}")
+    except HTTPException:
+        return Response(status_code=429)
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw) > 32 * 1024:
+            return Response(status_code=413)
+    try:
+        reports = pci_engine.parse_csp_reports(bytes(raw))
+    except ValueError:
+        return Response(status_code=400)
+    with closing(conn()) as db, db:
+        site = db.execute("SELECT site_id FROM pci_sites WHERE site_token=?", (site_token,)).fetchone()
+        if not site:
+            return Response(status_code=404)
+        now_utc = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        for rep in reports:
+            db.execute(
+                "INSERT INTO pci_csp_reports(site_id, received_utc, fmt, document_uri, blocked_uri, violated_directive, source_file, disposition, is_extension_noise) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
+                (
+                    site["site_id"], now_utc, rep["format"], rep["document_uri"], rep["blocked_uri"],
+                    rep["violated_directive"], rep["source_file"], rep["disposition"], 1 if rep["is_extension_noise"] else 0,
+                ),
+            )
+    return Response(status_code=204)
+
+
+_MCP_MANIFEST = json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text())
+_MANIFEST_BY_NAME = {t["name"]: t for t in _MCP_MANIFEST["tools"]}
 
 _MCP_TOOL_TABLE = [
-    {"name": 'esc_subdomains', "description": 'Subdomain inventory from CT logs', "method": 'GET', "path": '/v1/certs/{domain}/subdomains',
-     "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
-    {"name": 'esc_tls', "description": 'Live TLS posture of a hostname', "method": 'GET', "path": '/v1/certs/{domain}/tls-posture',
-     "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
-    {"name": "esc_release_proof", "description": release_proof.DESCRIPTION + " Requires DNS TXT proof for your hostname. EdgeScope’s demo host is preauthorized.", "method": "POST",
-     "path": "/v1/releases/proof", "schema": release_proof.SCHEMA, "body": True},
-    {"name": "esc_serving_asset", "description": serving_asset.DESCRIPTION + " The fixed EdgeScope pilot hostname is preauthorized.", "method": "POST",
-     "path": "/v1/releases/serving-asset", "schema": serving_asset.SCHEMA, "body": True},
-    {"name": "esc_rollout_replay", "description": rollout_replay.DESCRIPTION, "method": "POST",
-     "path": "/v1/releases/rollout-replay", "schema": rollout_replay.SCHEMA, "body": True},
-    {"name": "esc_wordpress_presence", "description": wordpress_presence.DESCRIPTION + " Requires DNS TXT proof for your hostname. EdgeScope’s demo host is preauthorized.", "method": "POST",
-     "path": "/v1/sites/wordpress-presence", "schema": wordpress_presence.SCHEMA, "body": True},
-    {"name": "esc_header_monitor", "description": header_monitor.DESCRIPTION + " Requires DNS TXT proof for your hostname. EdgeScope’s demo host is preauthorized.", "method": "POST",
-     "path": "/v1/sites/https-header-monitor", "schema": header_monitor.SCHEMA, "body": True},
-    {"name": "esc_reachability", "description": reachability.DESCRIPTION + " Requires DNS TXT proof to measure your hostname. EdgeScope’s demo host is preauthorized.", "method": "POST",
-     "path": "/v1/sites/reachability", "schema": reachability.SCHEMA, "body": True},
-    {"name": "esc_domain_lookalike", "description": domain_lookalike.DESCRIPTION + " Requires DNS TXT proof for your reference domain. EdgeScope’s demo host is preauthorized.", "method": "POST",
-     "path": "/v1/domains/lookalike", "schema": domain_lookalike.SCHEMA, "body": True},
-    {"name": "esc_script_inventory", "description": script_inventory.DESCRIPTION, "method": "POST",
-     "path": "/v1/sites/script-inventory", "schema": script_inventory.SCHEMA, "body": True},
-    {"name": "esc_script_inventory_compare", "description": script_compare.DESCRIPTION, "method": "POST",
-     "path": "/v1/sites/script-inventory/compare", "schema": script_compare.SCHEMA, "body": True},
-    {"name": "esc_script_drift", "description": script_drift.DESCRIPTION, "method": "POST",
-     "path": "/v1/sites/script-drift", "schema": script_drift.SCHEMA, "body": True},
+    {"name": "esc_pci_audit", "method": "POST", "path": "/v1/pci/audit", "body": True},
+    {"name": "esc_verify_receipt", "method": "POST", "path": "/v1/receipts/verify", "body": True},
+    {"name": "esc_tls", "method": "GET", "path": "/v1/certs/{domain}/tls-posture", "body": None},
+    {"name": "esc_subdomains", "method": "GET", "path": "/v1/certs/{domain}/subdomains", "body": None},
+    {"name": "esc_domain_lookalike", "method": "POST", "path": "/v1/domains/lookalike", "body": True},
 ]
 
 def _mcp_handler(tool, args, caller_key):
-    props = (tool.get("schema") or {}).get("properties", {})
-    filled = {k: v for k, v in args.items()}
-    for k, spec_ in props.items():
-        if k not in filled and isinstance(spec_, dict) and "default" in spec_:
-            filled[k] = spec_["default"]
+    filled = {k: v for k, v in (args or {}).items()}
     path = format_tool_path(tool["path"], filled)
-    out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=caller_key,
-                 payload=filled if tool["body"] else None,
-                 **({"capture_errors": True} if tool["name"] in ("esc_script_inventory", "esc_script_drift") else {}))
+    payload = filled if tool["body"] is True else None
+    out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=caller_key, payload=payload)
     return out.get("data", out) if isinstance(out, dict) else out
 
-_build_tools = [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"],
-                 "caller_bound": True, "handler": (lambda arguments, caller_key, t=t: _mcp_handler(t, arguments, caller_key))} for t in _MCP_TOOL_TABLE]
+def _pci_sites_mcp(arguments, caller_key):
+    action = (arguments or {}).get("action")
+    if action == "list":
+        out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", "/v1/pci/sites", token=caller_key, payload=None)
+    elif action == "register":
+        out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", "/v1/pci/sites", token=caller_key, payload={"url": arguments.get("url")})
+    elif action == "reports":
+        sid = arguments.get("site_id") or ""
+        if not re.fullmatch(r"site_[a-f0-9]{16}", sid):
+            raise ToolProxyError("invalid_arguments")
+        out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", f"/v1/pci/sites/{sid}/reports", token=caller_key, payload=None)
+    elif action == "delete":
+        sid = arguments.get("site_id") or ""
+        if not re.fullmatch(r"site_[a-f0-9]{16}", sid):
+            raise ToolProxyError("invalid_arguments")
+        with httpx.Client(timeout=10) as c:
+            r = c.delete(f"http://127.0.0.1:{_MCP_PORT}/v1/pci/sites/{sid}", headers={"Authorization": f"Bearer {caller_key}"})
+            r.raise_for_status()
+            out = r.json()
+    else:
+        raise ToolProxyError("invalid_arguments")
+    return out.get("data", out) if isinstance(out, dict) else out
 
-
-def _quota_status(arguments, caller_key):
+def _account_status_mcp(arguments, caller_key):
     if arguments:
         raise ToolProxyError("invalid_arguments")
     key = lookup_key(caller_key)
@@ -784,30 +1034,15 @@ def _quota_status(arguments, caller_key):
             raise ToolProxyError("subscription_inactive") from None
         except paid_access.BillingUnavailable:
             raise ToolProxyError("billing_unavailable") from None
-    receipt = monthly_quota.receipt(arguments, caller_key, _verified_keys, TIERS)
+    rec = monthly_quota.receipt(arguments, caller_key, _verified_keys, TIERS)
     if paid_until is not None and _paid_access.clock() >= paid_until:
         raise ToolProxyError("subscription_inactive")
-    return receipt
-
-
-_build_tools.append({
-    "name": "esc_quota_status", "description": monthly_quota.DESCRIPTION, "inputSchema": monthly_quota.SCHEMA,
-    "caller_bound": True,
-    "handler": _quota_status,
-})
-def _ct_watch_mcp(arguments, caller_key):
-    actor = _ct_actor(caller_key)
-    args = ct_watch.values(arguments)
-    if args[1] == "register":
-        try:
-            _spend_ct_watch(actor["key_hash"])
-        except HTTPException:
-            raise ToolProxyError("rate_limited", {"error": "rate_limited", "retry_after_seconds": 60}) from None
-    return _ct_action(actor, *args)
-
-
-_build_tools.append({"name": "esc_ct_watch", "description": ct_watch.DESCRIPTION, "inputSchema": ct_watch.SCHEMA,
-                     "caller_bound": True, "handler": _ct_watch_mcp})
+    tier = rec.get("tier", "free")
+    rec["monitored_url_limit"] = _URL_LIMITS.get(tier, 1)
+    rec["csp_reports_monthly_quota"] = _CSP_QUOTAS.get(tier, 1_000)
+    rec["signed_receipt_mode"] = "production" if tier in _PAID_TIERS else "trial"
+    rec["upgrade_url"] = "https://edge-compliance-node.org/#pricing"
+    return rec
 
 def _script_drift_demo_mcp(arguments, caller_key):
     if arguments:
@@ -820,17 +1055,34 @@ def _script_drift_demo_mcp(arguments, caller_key):
         raise ToolProxyError("rate_limited", {"error": "rate_limited", "retry_after_seconds": 60}) from None
     return script_demo.run()
 
-
 _demo_budget_lock = threading.Lock()
 _demo_budget = PublicBudget()
-_build_tools.append({
-    "name": "esc_script_drift_demo",
-    "description": "Try script drift on supplied synthetic HTML. Uses no monthly calls and requires no DNS proof.",
-    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-    "caller_bound": True,
-    "handler": _script_drift_demo_mcp,
-})
-_MCP_MANIFEST = json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text())
+
+_build_tools = []
+for t in _MCP_TOOL_TABLE:
+    spec = _MANIFEST_BY_NAME[t["name"]]
+    _build_tools.append({
+        "name": t["name"],
+        "description": spec["description"],
+        "inputSchema": spec["inputSchema"],
+        "caller_bound": True,
+        "handler": (lambda arguments, caller_key, t=t: _mcp_handler(t, arguments, caller_key)),
+    })
+
+for name, fn in (
+    ("esc_script_drift_demo", _script_drift_demo_mcp),
+    ("esc_pci_sites", _pci_sites_mcp),
+    ("esc_account_status", _account_status_mcp),
+):
+    spec = _MANIFEST_BY_NAME[name]
+    _build_tools.append({
+        "name": name,
+        "description": spec["description"],
+        "inputSchema": spec["inputSchema"],
+        "caller_bound": True,
+        "handler": fn,
+    })
+
 _KEY_SIGNUP_HELP = email_signup_help(_MCP_MANIFEST["server"]["auth"]["free_key_signup"])
 _PORTFOLIO_STATS = PortfolioStats(DB_PATH, "edgescope", lookup_key)
 app.include_router(_PORTFOLIO_STATS.router())
@@ -839,6 +1091,8 @@ app.include_router(build_mcp_router(
     manifest=_MCP_MANIFEST, signup_help=_KEY_SIGNUP_HELP,
     lookup_key=lookup_key, portfolio_stats=_PORTFOLIO_STATS,
 ))
+
+
 
 
 # ---- ownership proof files (Grok/Glama, static per Atlas) ----
@@ -1066,7 +1320,7 @@ async def _public_subdomains(domain, body):
 
 _public_paths = mount_public_utilities(
     app, origin="https://edge-compliance-node.org", brand="EdgeScope",
-    contact="support@market-insight-global.com", static=STATIC,
+    contact="support@edge-compliance-node.org", static=STATIC,
     pages={"/subdomain-finder": {**EDGE_PAGE, "read": _public_subdomains}},
 )
 

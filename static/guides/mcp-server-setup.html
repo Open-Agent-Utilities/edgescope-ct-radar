@@ -16,16 +16,17 @@
 <meta name="twitter:title" content="MCP Server Setup by Client">
 <meta name="twitter:image" content="https://edge-compliance-node.org/og.png">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
-<link rel="stylesheet" href="/assets/public-tool.css">
+<link rel="stylesheet" href="/assets/public-tool.css?v=20261220e">
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "22ab93d73734411f80b3c9e38cd035c1"}'></script>
 </head><body><a class="skip" href="#main">Skip to content</a>
-<header><div class="frame header"><a class="brand" href="/">EdgeScope</a><nav aria-label="Primary"><a href="/subdomain-finder">Subdomain finder</a><a href="/guides/mcp-server-setup" aria-current="page">MCP setup</a><a href="/docs">API docs</a></nav></div></header>
+<header><div class="frame header"><a class="brand" href="/">EdgeScope</a><nav aria-label="Primary"><a href="/#audit">PCI 4.0.1 Audit</a><a href="/#pricing">Pricing</a><a href="/subdomain-finder">Subdomain finder</a><a href="/guides/index">Guides</a><a href="/docs">API docs</a></nav></div></header>
 <main id="main" class="frame guide">
 <div class="intro">
 <h1>MCP Server Setup by Client</h1>
-<p>EdgeScope runs one remote MCP endpoint over Streamable HTTP, authenticated with a bearer key:</p>
+<p>EdgeScope runs one remote Streamable HTTP MCP endpoint with 15 free keyless read-only calls/IP/day (add an optional Bearer key for monitored checkout URLs and production Ed25519 receipts):</p>
 </div>
 <pre><code>https://edge-compliance-node.org/mcp</code></pre>
-<p>Pick your client for the exact command or config file. You need a <a href="/docs#get-access">free API key</a>, which takes an email address and no card.</p>
+<p>Pick your client for the exact command or config file. Six read-only tools (<code>esc_pci_audit</code>, <code>esc_verify_receipt</code>, <code>esc_script_drift_demo</code>, <code>esc_tls</code>, <code>esc_subdomains</code>, <code>esc_domain_lookalike</code>) work immediately without a key. For monitored payment URLs and real-user CSP collection, get a <a href="/docs#get-access">free verified API key</a> or compare <a href="/#pricing">paid plans (EUR 49/99/199)</a>.</p>
 
 <h2>Setup by client</h2>
 <div class="table-wrap"><table>
@@ -38,5 +39,5 @@
 <h2>After you connect</h2>
 <p>Ask your agent for the subdomains of a domain you run, or try the same lookup in the browser with the <a href="/subdomain-finder">subdomain finder</a>. The REST endpoints behind the MCP tools are in the <a href="/docs">API docs</a>. The header monitor tool can watch a response header such as <a href="/blog/x-content-type-options">X-Content-Type-Options</a>.</p>
 </main>
-<footer><div class="frame footer"><a href="/">Open Agents · EdgeScope</a><nav aria-label="Footer"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:support@market-insight-global.com">Contact</a></nav></div></footer>
+<footer><div class="frame footer"><a href="/">Open Agents · EdgeScope</a><nav aria-label="Footer"><a href="/docs">Docs</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav></div></footer>
 </body></html>

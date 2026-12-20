@@ -3,39 +3,85 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Guides and tools | EdgeScope</title>
-<meta name="description" content="Read about MCP server setup and HTTP response headers.">
+<title>PCI DSS 4.0.1, Security Headers &amp; MCP Guides | EdgeScope</title>
+<meta name="description" content="Engineering guides for PCI DSS 4.0.1 Requirements 6.4.3 and 11.6.1, HTTP security headers, Certificate Transparency inventories, and keyless MCP setup.">
 <link rel="canonical" href="https://edge-compliance-node.org/guides/index">
+<meta property="og:title" content="PCI DSS 4.0.1, Security Headers &amp; MCP Guides | EdgeScope">
+<meta property="og:description" content="Guides on PCI 4.0.1 script/header monitoring, X-Content-Type-Options, CT certificate inventory, and keyless MCP client setup.">
+<meta property="og:url" content="https://edge-compliance-node.org/guides/index">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="EdgeScope">
+<meta property="og:image" content="https://edge-compliance-node.org/og.png">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
-<link rel="stylesheet" href="/assets/public-tool.css">
+<link rel="stylesheet" href="/assets/public-tool.css?v=20261220e">
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "22ab93d73734411f80b3c9e38cd035c1"}'></script>
 </head>
-<body><a class="skip" href="#main">Skip to content</a>
-<header><div class="frame header"><a class="brand" href="/">EdgeScope</a><nav aria-label="Primary"><a href="/subdomain-finder">Subdomain finder</a><a href="/guides/index" aria-current="page">Guides</a><a href="/docs">API docs</a></nav></div></header>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header><div class="frame header"><a class="brand" href="/">EdgeScope</a><nav aria-label="Primary"><a href="/#audit">PCI 4.0.1 Audit</a><a href="/#pricing">Pricing</a><a href="/subdomain-finder">Subdomain finder</a><a href="/guides/index" aria-current="page">Guides</a><a href="/docs">API docs</a></nav></div></header>
 <main id="main" class="frame guide">
 <div class="intro">
-<h1>Guides and tools</h1>
-<p>Read about MCP server setup and HTTP response headers.</p>
+<h1>PCI DSS 4.0.1, Security Headers &amp; MCP Guides</h1>
+<p>Practical developer references for payment-page script auditing, HTTP response header hardening, Certificate Transparency monitoring, and zero-config MCP agent integration.</p>
 </div>
 
-<h2>Guides</h2>
-<ul>
-<li><a href="/guides/claude-code-mcp-server-setup">Claude Code MCP Server Setup (Bearer Key)</a><br>
-Add a remote MCP server to Claude Code with a bearer API key: the claude mcp add command, project scope and .mcp.json, and fixes when it will not connect.</li>
-<li><a href="/guides/claude-desktop-mcp-server-setup">Claude Desktop MCP Server Setup (Bearer Key)</a><br>
-Connect Claude Desktop to a remote MCP server with a bearer API key: the claude_desktop_config.json path on each OS, a copy-ready snippet and log locations.</li>
-<li><a href="/guides/mcp-server-setup">MCP Server Setup by Client</a><br>
-Connect an MCP client to EdgeScope's remote MCP server with a bearer API key.</li>
-</ul>
+<section class="guides-hero" aria-labelledby="flagship-pci">
+  <span class="tag">Flagship PCI 4.0.1 Guide</span>
+  <h2 id="flagship-pci"><a href="/blog/pci-dss-6-4-3-11-6-1-script-header-monitoring">PCI DSS 4.0.1 Requirements 6.4.3 &amp; 11.6.1: Script &amp; Header Monitoring</a></h2>
+  <p>Why static SRI breaks Stripe.js, how to strip GTM from checkouts, configuring Reporting-Endpoints alongside report-uri, Cloudflare Worker header enforcement, and offline-verifiable Ed25519 QSA receipts.</p>
+  <a class="btn-link" href="/blog/pci-dss-6-4-3-11-6-1-script-header-monitoring">Read the PCI 4.0.1 Guide</a>
+</section>
 
-<h2>Articles</h2>
-<ul>
-<li><a href="/blog/x-content-type-options">X-Content-Type-Options: nosniff and How to Set It</a><br>
-X-Content-Type-Options has one value, nosniff. See what it blocks, how to set it on nginx, Apache and Cloudflare, check it with curl and monitor it.</li>
-<li><a href="/blog/certstream">CertStream explained for domain owners</a><br>
-Read Certificate Transparency updates and check which certificate your HTTPS server presents.</li>
-<li><a href="/blog/certificate-inventory">Certificate inventory for SSL/TLS certificates</a><br>
-Find hostnames in Certificate Transparency logs, check deployed certificates and track issuers, expiry dates and renewal owners.</li>
-</ul>
+<h2>Security &amp; Infrastructure Articles</h2>
+<div class="guides-grid">
+  <article class="guide-card">
+    <div>
+      <h3><a href="/blog/x-content-type-options">X-Content-Type-Options: nosniff and PCI 11.6.1 Monitoring</a></h3>
+      <p>Configure nosniff cleanly on nginx, Apache, and Cloudflare, verify with curl, and monitor for header drift under PCI DSS 11.6.1.</p>
+    </div>
+    <a class="read-more" href="/blog/x-content-type-options">Read guide &rarr;</a>
+  </article>
+  <article class="guide-card">
+    <div>
+      <h3><a href="/blog/certificate-inventory">Certificate Inventory for SSL/TLS Certificates</a></h3>
+      <p>Discover deployed hostnames from Certificate Transparency logs, track SHA-256 leaf fingerprints, and assign renewal owners.</p>
+    </div>
+    <a class="read-more" href="/blog/certificate-inventory">Read guide &rarr;</a>
+  </article>
+  <article class="guide-card">
+    <div>
+      <h3><a href="/blog/certstream">CertStream Explained for Domain Owners</a></h3>
+      <p>How CT WebSocket streams deliver certificate updates, why precertificates appear before rollout, and how to check live port 443 TLS.</p>
+    </div>
+    <a class="read-more" href="/blog/certstream">Read guide &rarr;</a>
+  </article>
+  <article class="guide-card">
+    <div>
+      <h3><a href="/guides/mcp-server-setup">MCP Server Setup by Client (Keyless + Bearer Key)</a></h3>
+      <p>Connect Claude Code, Cursor, or Claude Desktop to EdgeScope's remote Streamable HTTP MCP server in one command.</p>
+    </div>
+    <a class="read-more" href="/guides/mcp-server-setup">Read guide &rarr;</a>
+  </article>
+</div>
+
+<h2>Client-Specific MCP Setup</h2>
+<div class="guides-grid">
+  <article class="guide-card">
+    <div>
+      <h3><a href="/guides/claude-code-mcp-server-setup">Claude Code MCP Server Setup</a></h3>
+      <p>Zero-config keyless claude mcp add command, project-scoped .mcp.json with Bearer key env vars, and connection troubleshooting.</p>
+    </div>
+    <a class="read-more" href="/guides/claude-code-mcp-server-setup">Open setup &rarr;</a>
+  </article>
+  <article class="guide-card">
+    <div>
+      <h3><a href="/guides/claude-desktop-mcp-server-setup">Claude Desktop MCP Server Setup</a></h3>
+      <p>Exact claude_desktop_config.json paths on macOS, Windows, and Linux, mcp-remote snippets, and log troubleshooting.</p>
+    </div>
+    <a class="read-more" href="/guides/claude-desktop-mcp-server-setup">Open setup &rarr;</a>
+  </article>
+</div>
 </main>
-<footer><div class="frame footer"><a href="/">Open Agents · EdgeScope</a><nav aria-label="Footer"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:support@market-insight-global.com">Contact</a></nav></div></footer>
-</body></html>
+<footer><div class="frame footer"><a href="/">Open Agents · EdgeScope</a><nav aria-label="Footer"><a href="/docs">Docs</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav></div></footer>
+</body>
+</html>

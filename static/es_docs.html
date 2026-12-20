@@ -1,150 +1,237 @@
 <!DOCTYPE html>
-<html lang="en"><head>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EdgeScope v2.0 API &amp; MCP Documentation | PCI DSS 4.0.1 Node</title>
+<meta name="description" content="REST and keyless Streamable HTTP MCP docs for EdgeScope v2.0: PCI DSS 4.0.1 Requirements 6.4.3 &amp; 11.6.1 script auditing, real-user CSP report collection, Cloudflare Worker templates, and Ed25519 QSA receipts.">
 <link rel="canonical" href="https://edge-compliance-node.org/docs">
-<meta name="description" content="EdgeScope API and MCP tools for subdomain inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring, reachability and domain lookalikes"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>EdgeScope API Documentation</title>
-<style>
-body{font:15px/1.65 -apple-system,BlinkMacSystemFont,sans-serif;color:#12202b;background:#f4fcfc;max-width:860px;margin:0 auto;padding:24px}
-header{border-bottom:1px solid #d6eaea;padding:14px 0;display:flex;justify-content:space-between}
-a{color:#176468;text-decoration:underline}
-h1{margin:30px 0 8px;font-size:26px}h2{margin:26px 0 8px;font-size:20px}
-code{background:#dcf0f0;padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}
-pre code{background:none;padding:0}
-#release-proof pre,#wordpress-presence pre,#header-monitor pre,#reachability pre,#domain-lookalike pre,#script-inventory pre{white-space:pre-wrap;overflow-wrap:anywhere}
-pre{background:#082025;color:#cdf3f3;padding:14px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:12px 0}
-.note{background:#fef9c3;border-left:3px solid #eab308;padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0;font-size:14px}
-input{padding:10px;border:1px solid #cbd5e1;border-radius:6px;width:55%}
-button{padding:10px 16px;background:#176468;color:#fff;border:0;border-radius:6px;cursor:pointer}
-table{width:100%;border-collapse:collapse;font-size:14px;margin:10px 0}
-th,td{padding:8px;border-bottom:1px solid #d6eaea;text-align:left}
-footer{border-top:1px solid #d6eaea;margin-top:48px;padding:18px 0;color:#436363;font-size:13px}
-.method{display:inline-block;font-weight:700;font-size:12px;background:#ccf3f3;color:#046b6b;padding:2px 8px;border-radius:4px;margin-right:6px}
-
-.mcp-setup{max-width:100%;margin:1.75rem 0}
-.mcp-setup h2{margin:0 0 .45rem}
-.mcp-setup details{margin:.5rem 0}
-.mcp-setup details p{margin:.4rem 0}
-.mcp-setup summary{cursor:pointer;font-weight:600;min-height:28px}
-.mcp-setup pre,.mcp-call pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
-.mcp-setup pre code,.mcp-call pre code{padding:0;background:transparent;color:inherit}
-.mcp-url{overflow-wrap:anywhere}
-.mcp-compatible{margin-top:.65rem}
-</style><script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "22ab93d73734411f80b3c9e38cd035c1"}'></script>
 <meta property="og:image" content="https://edge-compliance-node.org/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:site_name" content="EdgeScope">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://edge-compliance-node.org/docs">
-<meta property="og:title" content="EdgeScope API Documentation">
-<meta property="og:description" content="EdgeScope API and MCP tools for subdomain inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring, reachability and domain lookalikes">
+<meta property="og:title" content="EdgeScope v2.0 API &amp; MCP Documentation">
+<meta property="og:description" content="Hybrid PCI DSS 4.0.1 (6.4.3 &amp; 11.6.1) API and keyless MCP documentation.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="EdgeScope API Documentation">
-<meta name="twitter:description" content="EdgeScope API and MCP tools for subdomain inventory, TLS posture, HTTPS release proof, WordPress presence, header monitoring, reachability and domain lookalikes">
+<meta name="twitter:title" content="EdgeScope v2.0 API &amp; MCP Documentation">
+<meta name="twitter:description" content="Hybrid PCI DSS 4.0.1 (6.4.3 &amp; 11.6.1) API and keyless MCP documentation.">
 <meta name="twitter:image" content="https://edge-compliance-node.org/og.png">
-</head>
-<body>
-<header><b>EdgeScope API Reference</b><a href="/">← home</a><a href="/guides/index">Guides</a></header>
-<main>
-<h1>Get a free key</h1>
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "22ab93d73734411f80b3c9e38cd035c1"}'></script>
 <style>
-#verified-key-start button,#verified-key-confirm button{background:#16474a;color:#fff;border:0;border-radius:6px;padding:10px 14px;cursor:pointer}
-#verified-key-start input:not([type=checkbox]),#verified-key-confirm input{box-sizing:border-box;width:min(100%,26rem)}
+:root{--ink:#10202b;--muted:#425b66;--brand:#0c6e74;--brand-soft:#dff3f3;--line:#cbe2e2;--page:#f3f9f9;--paper:#ffffff}
+*{box-sizing:border-box}
+body{font:15.5px/1.65 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:var(--ink);background:var(--page);margin:0}
+.wrap{max-width:920px;margin:0 auto;padding:0 20px}
+header{background:#e4f2f2;border-bottom:1px solid var(--line);padding:14px 0}
+.head-row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{font-weight:750;font-size:18px;color:var(--ink);text-decoration:none}
+nav{display:flex;gap:16px;flex-wrap:wrap}
+nav a{font-size:14px;font-weight:550;color:var(--brand);text-decoration:none}
+main{padding:28px 0 44px}
+h1{font-size:30px;letter-spacing:-.03em;margin:0 0 8px}
+h2{font-size:21px;letter-spacing:-.02em;margin:34px 0 10px;border-top:1px solid var(--line);padding-top:22px}
+h3{font-size:16.5px;margin:18px 0 6px}
+p{margin:8px 0}
+.muted{color:var(--muted)}
+a{color:var(--brand)}
+code{background:var(--brand-soft);padding:2px 6px;border-radius:4px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}
+pre{background:#091f24;color:#c7f2f2;padding:14px 16px;border-radius:10px;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0}
+pre code{background:transparent;color:inherit;padding:0}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:14px 0}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--paper);margin:12px 0}
+table{width:100%;border-collapse:collapse;font-size:14px;min-width:560px}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:#ebf5f5;font-weight:700;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+.pill{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:999px;background:var(--brand-soft);color:var(--brand)}
+#verified-key-start button,#verified-key-confirm button{background:var(--brand);color:#fff;border:0;border-radius:7px;padding:10px 16px;font-weight:650;cursor:pointer}
+#verified-key-start input:not([type=checkbox]),#verified-key-confirm input{width:min(100%,26rem);padding:10px 12px;border:1px solid #96b8bc;border-radius:7px;font:15px inherit}
 #verified-key-start input[type=checkbox]{width:auto}
 #verified-key-result{white-space:pre-wrap;overflow-wrap:anywhere}
+details{margin:10px 0}
+summary{cursor:pointer;font-weight:650}
+footer{border-top:1px solid var(--line);padding:20px 0 32px;color:var(--muted);font-size:13.5px}
 </style>
-<section class="mcp-setup" aria-labelledby="connect-agent">
-  <h2 id="connect-agent">Connect your agent</h2>
-  <p>MCP URL <code class="mcp-url">https://edge-compliance-node.org/mcp</code></p>
-  <p id='mcp-key-hint'>Replace <code>YOUR_KEY</code> with your free API key.</p>
-  <details>
-    <summary>Claude Code</summary>
-    <p>Run this command in your terminal.</p>
-    <pre tabindex="0" data-key-config><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp --header &quot;Authorization: Bearer YOUR_KEY&quot;</code></pre>
-  </details>
-  <details>
-    <summary>Cursor</summary>
-    <p>Add this server to your Cursor <code>mcp.json</code>.</p>
-    <pre tabindex="0" data-key-config><code>{
-  &quot;mcpServers&quot;: {
-    &quot;edgescope&quot;: {
-      &quot;url&quot;: &quot;https://edge-compliance-node.org/mcp&quot;,
-      &quot;headers&quot;: {
-        &quot;Authorization&quot;: &quot;Bearer YOUR_KEY&quot;
-      }
+</head>
+<body>
+<header>
+  <div class="wrap head-row">
+    <a class="brand" href="/">EdgeScope v2.0</a>
+    <nav aria-label="Main">
+      <a href="/#audit">PCI 4.0.1 Audit</a>
+      <a href="/#pricing">Pricing</a>
+      <a href="/guides/index">Guides</a>
+      <a href="/subdomain-finder">CT Subdomains</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <h1>EdgeScope API &amp; MCP Documentation</h1>
+  <p class="muted">Hybrid PCI DSS 4.0.1 (Requirements 6.4.3 &amp; 11.6.1) Compliance Node over REST and Streamable HTTP MCP (protocol <code>2025-03-26</code>). Six read-only MCP tools work immediately without an API key (15 calls/IP/UTC day).</p>
+
+  <section class="card mcp-setup" aria-labelledby="connect-agent">
+    <h2 id="connect-agent" style="border-top:0;padding-top:0;margin-top:0">1. Connect Your Agent (Keyless Trial Built In)</h2>
+    <p>MCP Endpoint: <code class="mcp-url">https://edge-compliance-node.org/mcp</code> · Manifest: <a href="/.well-known/mcp-manifest.json"><code>/.well-known/mcp-manifest.json</code></a></p>
+    <p id="mcp-key-hint">Works immediately without headers for 15 read-only calls/day per IP. Add <code>Authorization: Bearer YOUR_KEY</code> for production Ed25519 QSA receipts, monitored checkout URLs, and real-user CSP report ingestion.</p>
+    <details open>
+      <summary>Claude Code (Keyless)</summary>
+      <pre tabindex="0"><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp</code></pre>
+    </details>
+    <details>
+      <summary>Claude Code (With API Key)</summary>
+      <pre tabindex="0" data-key-config><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp --header "Authorization: Bearer YOUR_KEY"</code></pre>
+    </details>
+    <details>
+      <summary>Cursor (<code>mcp.json</code>)</summary>
+      <pre tabindex="0" data-key-config><code>{
+  "mcpServers": {
+    "edgescope": {
+      "url": "https://edge-compliance-node.org/mcp",
+      "headers": { "Authorization": "Bearer YOUR_KEY" }
     }
   }
 }</code></pre>
-  </details>
-  <details>
-    <summary>Claude Desktop</summary>
-    <p>With Node.js installed, add this server to <code>claude_desktop_config.json</code> and restart Claude Desktop.</p>
-    <pre tabindex="0" data-key-config><code>{
-  &quot;mcpServers&quot;: {
-    &quot;edgescope&quot;: {
-      &quot;command&quot;: &quot;npx&quot;,
-      &quot;args&quot;: [
-        &quot;-y&quot;,
-        &quot;mcp-remote&quot;,
-        &quot;https://edge-compliance-node.org/mcp&quot;,
-        &quot;--header&quot;,
-        &quot;Authorization:${AUTH_HEADER}&quot;
-      ],
-      &quot;env&quot;: {
-        &quot;AUTH_HEADER&quot;: &quot;Bearer YOUR_KEY&quot;
-      }
+    </details>
+    <details>
+      <summary>Claude Desktop (<code>claude_desktop_config.json</code>)</summary>
+      <pre tabindex="0" data-key-config><code>{
+  "mcpServers": {
+    "edgescope": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://edge-compliance-node.org/mcp", "--header", "Authorization:${AUTH_HEADER}"],
+      "env": { "AUTH_HEADER": "Bearer YOUR_KEY" }
     }
   }
 }</code></pre>
-  </details>
-  <p><strong>Start here</strong> with <code>esc_subdomains</code>.</p><p>To try the connection without spending a monthly call, run <code>esc_script_drift_demo</code> first.</p>
-<h3>Tools that require DNS verification</h3>
-<ul>
-<li><code>esc_release_proof</code>, <code>esc_wordpress_presence</code>, <code>esc_header_monitor</code>, <code>esc_reachability</code> and saved <code>esc_script_drift</code> require TXT proof for your exact hostname.</li>
-<li><code>esc_domain_lookalike</code> requires TXT proof for the reference domain. <code>esc_ct_watch</code> requires TXT proof when enrolling a watch.</li>
-<li><code>esc_serving_asset</code> checks the preauthorized EdgeScope pilot host. The other tools in this list that accept the pilot host can also use its preauthorization, except saved script drift and CT watch enrollment.</li>
-</ul>
-</section>
-<section id="get-access" aria-label="Verified free key signup">
-<p>We’ll email you an eight-character code to issue or replace a free API key.</p>
-<p>Look for the code from <code>access@verify.market-insight-global.com</code> (EdgeScope). If you already have a working key, you can keep using it until you confirm a replacement.</p>
-<p>The free allowance is per verified email address on this product. Plus-tagged addresses are treated as distinct addresses.</p>
-<form id="verified-key-start">
-  <p><label for="verified-key-email">Email address</label><br>
-    <input id="verified-key-email" type="email" required autocomplete="email" maxlength="254"></p>
-  <details>
-    <summary>Recover an older key</summary>
-    <p>Enter your old key to keep its quota and saved data. If this email has only been used for an older, unverified key, you can start a separate account.</p>
-    <p><label for="verified-key-legacy">Existing API key</label><br>
-      <input id="verified-key-legacy" type="password" maxlength="128" autocomplete="off"></p>
-    <p><label><input id="verified-key-fresh" type="checkbox"> Start a separate account</label></p>
-  </details>
-  <p><button type="submit">Email a code</button></p>
-</form>
-<form id="verified-key-confirm" hidden>
-  <p><label for="verified-key-code">Verification code</label><br>
-    <input id="verified-key-code" type="text" required maxlength="32" autocomplete="one-time-code" spellcheck="false"></p>
-  <p><button type="submit">Verify and get key</button> <button id="verified-key-restart" type="button">Start over</button></p>
-</form>
-<p id="verified-key-message" role="status" aria-live="polite"></p>
-<pre id="verified-key-result" hidden tabindex="0" aria-label="Your new API key"></pre>
-<section id="mcp-first-call" class="mcp-call" hidden aria-labelledby="mcp-first-call-title">
-  <h2 id="mcp-first-call-title">Make your first call</h2>
-  <p>Run <code>esc_script_drift_demo</code> from your MCP client, or try it in your terminal.</p>
-  <pre tabindex="0" data-key-config><code>curl https://edge-compliance-node.org/mcp \
-  -H &quot;Authorization: Bearer YOUR_KEY&quot; \
-  -H &quot;Content-Type: application/json&quot; \
-  --data &#x27;{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:1,&quot;method&quot;:&quot;tools/call&quot;,&quot;params&quot;:{&quot;name&quot;:&quot;esc_script_drift_demo&quot;,&quot;arguments&quot;:{}}}&#x27;</code></pre>
-</section>
-<details>
-  <summary>Request a key from an agent or script</summary>
-  <p>POST a JSON object with <code>email</code> to <code>/keys/self-serve</code>. With the returned
-    <code>data.challenge_id</code> and the code from your mailbox, POST <code>challenge_id</code> and
-    <code>code</code> to <code>/keys/self-serve/confirm</code>. Save <code>data.api_key</code>
-    and use it in the <code>Authorization: Bearer</code> header. Verified recovery replaces the
-    previous verified key and keeps its remaining quota.</p>
-</details>
-</section>
+    </details>
+  </section>
+
+  <h2>2. Focused MCP v2.0.0 Tools (8 Tools)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Tool Name</th><th>Auth</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td><code>esc_pci_audit</code></td><td><span class="pill">Keyless OK</span></td><td>Audit any public HTTPS checkout URL for PCI 4.0.1 (6.4.3 &amp; 11.6.1): script SHA-384 inventory (excluding rolling payment SDKs), GTM detection, security header fingerprint, CSP/SRI/Worker remedies, CSV, and Ed25519 receipt.</td></tr>
+        <tr><td><code>esc_verify_receipt</code></td><td><span class="pill">Keyless OK</span></td><td>Verify an EdgeScope Ed25519 <code>signed_receipt</code> against the published issuer key (returns explicit <code>issuer_key_pinned</code>).</td></tr>
+        <tr><td><code>esc_script_drift_demo</code></td><td><span class="pill">Keyless OK</span></td><td>Instant synthetic script-tamper baseline, injection, and recovery replay (zero quota).</td></tr>
+        <tr><td><code>esc_tls</code></td><td><span class="pill">Keyless OK</span></td><td>Live port 443 TLS certificate issuer, protocol, expiry, and days remaining.</td></tr>
+        <tr><td><code>esc_subdomains</code></td><td><span class="pill">Keyless OK</span></td><td>Certificate Transparency subdomain inventory for a domain.</td></tr>
+        <tr><td><code>esc_domain_lookalike</code></td><td><span class="pill">Keyless OK</span></td><td>Compare candidate checkout domains against a reference domain for confusables and lookalikes.</td></tr>
+        <tr><td><code>esc_pci_sites</code></td><td>Bearer Key</td><td>Register, list, delete, or read real-user CSP violation reports for monitored checkout URLs.</td></tr>
+        <tr><td><code>esc_account_status</code></td><td>Bearer Key</td><td>Zero-cost check returning plan tier, monthly remaining calls, URL limit, CSP report quota, and receipt mode.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>3. Hybrid PCI DSS 4.0.1 Architecture (Why We Never Pin SRI on Stripe.js)</h2>
+  <p>Rolling payment SDKs such as <code>js.stripe.com/v3/</code>, <code>www.paypal.com</code>, <code>checkoutshopper-live.adyen.com</code>, and <code>js.braintreegateway.com</code> deploy continuous security patches without changing URLs. Pinning a static <code>integrity="sha384-..."</code> attribute on a rolling payment SDK will break your live checkout on the vendor's next deploy.</p>
+  <p>EdgeScope classifies rolling SDKs as <code>excluded_rolling_sdk</code> and generates static SRI tags ONLY for versioned third-party assets. Satisfy 6.4.3 and 11.6.1 cleanly by pairing a strict enforcing <code>Content-Security-Policy</code> with our real-user CSP violation collector (<code>POST /v1/pci/csp-report/{site_token}</code>), which accepts both legacy <code>application/csp-report</code> and modern <code>application/reports+json</code> while automatically separating <code>chrome-extension://</code> and <code>moz-extension://</code> noise from real tampering.</p>
+
+  <h2>4. Offline Ed25519 QSA Receipt Verification</h2>
+  <p>Public signing key: <a href="/.well-known/edgescope-signing-key.json"><code>/.well-known/edgescope-signing-key.json</code></a>. Verify online via <code>POST /v1/receipts/verify</code> or completely offline:</p>
+
+  <h3>Python (<code>httpx</code> + <code>cryptography</code>)</h3>
+  <pre><code>import base64, json, httpx
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+key_doc = httpx.get(
+    "https://edge-compliance-node.org/.well-known/edgescope-signing-key.json",
+    headers={"User-Agent": "qsa-verifier/1.0"},
+).json()
+pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(key_doc["public_key_b64"]))
+
+body = {k: v for k, v in receipt.items() if k not in ("signature_b64", "verify_url")}
+canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+pub.verify(base64.b64decode(receipt["signature_b64"]), canonical)
+print("QSA receipt verified:", receipt["receipt_id"], receipt["verdict"])</code></pre>
+
+  <h3>Node.js (built-in <code>node:crypto</code>)</h3>
+  <pre><code>import crypto from "node:crypto";
+
+const keyDoc = await fetch("https://edge-compliance-node.org/.well-known/edgescope-signing-key.json").then(r => r.json());
+const { signature_b64, verify_url, ...body } = receipt;
+const canonical = JSON.stringify(Object.fromEntries(Object.entries(body).sort(([a], [b]) => a.localeCompare(b))));
+const ok = crypto.verify(
+  null,
+  Buffer.from(canonical, "utf8"),
+  crypto.createPublicKey(keyDoc.public_key_pem),
+  Buffer.from(signature_b64, "base64")
+);
+console.log("QSA receipt verified:", ok);</code></pre>
+
+  <h2>5. REST Endpoints Reference</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Endpoint</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><code>POST /v1/pci/audit</code></td><td>Live PCI DSS 4.0.1 (6.4.3 &amp; 11.6.1) checkout audit with remedies, CSV, and Ed25519 receipt.</td></tr>
+        <tr><td><code>POST /v1/receipts/verify</code></td><td>Free cryptographic verification of any EdgeScope <code>signed_receipt</code> (includes <code>issuer_key_pinned</code>).</td></tr>
+        <tr><td><code>GET / POST / DELETE /v1/pci/sites</code></td><td>Register monitored payment URLs and receive an unguessable <code>site_token</code> + collector URL.</td></tr>
+        <tr><td><code>POST /v1/pci/csp-report/{site_token}</code></td><td>Browser CSP report ingestion endpoint (204 No Content, legacy <code>csp-report</code> + modern <code>reports+json</code>).</td></tr>
+        <tr><td><code>GET /v1/pci/sites/{site_id}/reports</code></td><td>Read real-user CSP violations separated from browser-extension noise.</td></tr>
+        <tr><td><code>GET /v1/certs/{domain}/subdomains</code> &amp; <code>/tls-posture</code></td><td>CT subdomain inventory and port 443 TLS posture.</td></tr>
+        <tr><td><code>POST /v1/sites/https-header-monitor</code> &amp; <code>/v1/sites/script-drift</code></td><td>Legacy header baseline monitor, release proof, and script drift endpoints preserved intact.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <section id="get-access" class="card" aria-label="Verified free key signup">
+    <h2 style="border-top:0;padding-top:0;margin-top:0">6. Get a Free Verified API Key</h2>
+    <p>We will email you an eight-character code from <code>access@verify.market-insight-global.com</code> (EdgeScope) to issue or replace a free API key (30 calls/month, no card).</p>
+    <form id="verified-key-start">
+      <p><label for="verified-key-email">Email address</label><br>
+        <input id="verified-key-email" type="email" required autocomplete="email" maxlength="254"></p>
+      <details>
+        <summary>Recover an older key</summary>
+        <p><label for="verified-key-legacy">Existing API key</label><br>
+          <input id="verified-key-legacy" type="password" maxlength="128" autocomplete="off"></p>
+        <p><label><input id="verified-key-fresh" type="checkbox"> Start a separate account</label></p>
+      </details>
+      <p><button type="submit">Email a code</button></p>
+    </form>
+    <form id="verified-key-confirm" hidden>
+      <p><label for="verified-key-code">Verification code</label><br>
+        <input id="verified-key-code" type="text" required maxlength="32" autocomplete="one-time-code" spellcheck="false"></p>
+      <p><button type="submit">Verify and get key</button> <button id="verified-key-restart" type="button">Start over</button></p>
+    </form>
+    <p id="verified-key-message" role="status" aria-live="polite"></p>
+    <pre id="verified-key-result" hidden tabindex="0" aria-label="Your new API key"></pre>
+    <section id="mcp-first-call" class="mcp-call" hidden aria-labelledby="mcp-first-call-title">
+      <h3 id="mcp-first-call-title">Make your first authenticated call</h3>
+      <pre tabindex="0" data-key-config><code>curl -sS https://edge-compliance-node.org/v1/pci/audit \
+  -H "Authorization: Bearer YOUR_KEY" \
+  -H "Content-Type: application/json" \
+  --data '{"url":"https://edge-compliance-node.org/"}'</code></pre>
+    </section>
+  </section>
+
+  <section aria-labelledby="paid-plans">
+    <h2 id="paid-plans">7. Paid Monthly Plans (EUR)</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Plan</th><th>Monthly Price</th><th>Audits / Month</th><th>Monitored URLs</th><th>CSP Reports / Month</th><th>Ed25519 Mode</th></tr></thead>
+        <tbody>
+          <tr><td>Scout Free</td><td>€0</td><td>30 (+15 keyless MCP/day)</td><td>1</td><td>1,000</td><td><code>trial</code></td></tr>
+          <tr><td>Starter</td><td>€49/mo (~$53 USD)</td><td>2,000</td><td>10</td><td>50,000</td><td><code>production</code></td></tr>
+          <tr><td>Builder</td><td>€99/mo (~$107 USD)</td><td>10,000</td><td>25</td><td>250,000</td><td><code>production</code></td></tr>
+          <tr><td>Pro</td><td>€199/mo (~$216 USD)</td><td>50,000</td><td>100</td><td>1,000,000</td><td><code>production</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><a href="/#pricing">Compare plans &amp; subscribe</a> · Official MCP Registry: <a href="https://registry.modelcontextprotocol.io/v0.1/servers/org.edge-compliance-node%2Fedgescope-ct-radar/versions/latest"><code>org.edge-compliance-node/edgescope-ct-radar</code></a> · <a href="https://glama.ai/mcp/connectors/org.edge-compliance-node/edgescope-ct-radar">Glama listing</a> · <a href="https://serverdex.io/server/org-edge-compliance-node-edgescope-ct-radar?utm_source=badge">Serverdex listing</a>.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    EdgeScope · Operated by Evelaina MB (Open Agents) · <a href="/guides/index">Guides</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
+  </div>
+</footer>
+
 <script>
 (() => {
   const start = document.getElementById("verified-key-start");
@@ -155,13 +242,11 @@ footer{border-top:1px solid #d6eaea;margin-top:48px;padding:18px 0;color:#436363
   const code = document.getElementById("verified-key-code");
   const message = document.getElementById("verified-key-message");
   const result = document.getElementById("verified-key-result");
-  const setup = document.querySelector(".mcp-setup");
   const hint = document.getElementById("mcp-key-hint");
   const hintText = hint.textContent;
   const firstCall = document.getElementById("mcp-first-call");
   const restart = document.getElementById("verified-key-restart");
-  const snippets = Array.from(document.querySelectorAll("[data-key-config] code"),
-    (node) => [node, node.textContent]);
+  const snippets = Array.from(document.querySelectorAll("[data-key-config] code"), n => [n, n.textContent]);
   let challenge;
 
   function showSetup(key) {
@@ -170,17 +255,15 @@ footer{border-top:1px solid #d6eaea;margin-top:48px;padding:18px 0;color:#436363
     }
     hint.textContent = key ? "Your key is filled in below. Keep this configuration private." : hintText;
     firstCall.hidden = !key;
-    if (key) firstCall.before(setup);
-    else document.getElementById("get-access").before(setup);
   }
   const errors = {
     invalid_email: "Enter a valid email address.",
     verification_rate_limited: "Please wait before requesting another code.",
-    verification_daily_limit: "Today’s verification email limit has been reached. Try again after midnight UTC.",
-    verification_invalid: "The code is incorrect, expired or already used. Check it or select Start over to request a new one.",
+    verification_daily_limit: "Today's verification email limit has been reached. Try again after midnight UTC.",
+    verification_invalid: "The code is incorrect, expired, or already used. Check it or select Start over.",
     key_recovery_unavailable: "This account or key could not be recovered.",
     verified_account_already_exists: "This email already has a verified key. Start over without the separate-account option to replace it.",
-    legacy_recovery_choice_required: "To keep your older key’s quota and data, start over and provide it. You can also choose to start a separate account.",
+    legacy_recovery_choice_required: "To keep your older key's quota and data, start over and provide it, or choose a separate account.",
     invalid_recovery_choice: "Provide an existing key or choose to start a separate account."
   };
   async function post(url, body) {
@@ -201,203 +284,37 @@ footer{border-top:1px solid #d6eaea;margin-top:48px;padding:18px 0;color:#436363
     return output.data;
   }
   function reset() {
-    challenge = undefined;
-    code.value = "";
-    result.textContent = "";
-    result.hidden = true;
-    showSetup();
-    message.textContent = "";
-    confirm.hidden = true;
-    start.hidden = false;
-    email.focus();
+    challenge = undefined; code.value = ""; result.textContent = ""; result.hidden = true;
+    showSetup(); message.textContent = ""; confirm.hidden = true; start.hidden = false; email.focus();
   }
   restart.addEventListener("click", reset);
-  start.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const button = event.submitter;
-    button.disabled = true;
-    message.textContent = "Requesting a verification code…";
-    result.textContent = "";
-    result.hidden = true;
-    showSetup();
+  start.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.submitter; btn.disabled = true;
+    message.textContent = "Requesting a verification code...";
+    result.textContent = ""; result.hidden = true; showSetup();
     try {
       const body = {email: email.value.trim()};
       if (legacy.value) body.legacy_key = legacy.value.trim();
       if (fresh.checked) body.start_fresh = true;
       challenge = (await post("/keys/self-serve", body)).challenge_id;
-      legacy.value = "";
-      start.hidden = true;
-      confirm.hidden = false;
+      legacy.value = ""; start.hidden = true; confirm.hidden = false;
       message.textContent = "Check your inbox and enter the code within 15 minutes.";
       code.focus();
-    } catch (error) {
-      message.textContent = error.message;
-    } finally {
-      button.disabled = false;
-    }
+    } catch (err) { message.textContent = err.message; } finally { btn.disabled = false; }
   });
-  confirm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const button = event.submitter;
-    button.disabled = true;
-    restart.disabled = true;
-    message.textContent = "Verifying your code…";
+  confirm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.submitter; btn.disabled = true; restart.disabled = true;
+    message.textContent = "Verifying your code...";
     try {
       const data = await post("/keys/self-serve/confirm", {challenge_id: challenge, code: code.value.trim()});
-      challenge = undefined;
-      code.value = "";
-      confirm.hidden = true;
+      challenge = undefined; code.value = ""; confirm.hidden = true;
       message.textContent = "Copy your new API key now and save it somewhere secure.";
-      result.textContent = data.api_key;
-      result.hidden = false;
-      showSetup(data.api_key);
-      result.focus();
-    } catch (error) {
-      message.textContent = error.message;
-    } finally {
-      button.disabled = false;
-      restart.disabled = false;
-    }
+      result.textContent = data.api_key; result.hidden = false; showSetup(data.api_key); result.focus();
+    } catch (err) { message.textContent = err.message; } finally { btn.disabled = false; restart.disabled = false; }
   });
 })();
 </script>
-
-<h2>Endpoints</h2>
-<p><span class="method">GET</span> <b>/v1/certs/{domain}/subdomains</b> — Unique subdomains observed in CT logs. Cached per tier freshness.</p>
-<p><span class="method">GET</span> <b>/v1/certs/{domain}/new-since/{ISO8601}</b> — Compare the sampled CT entry dates with your cutoff. A provider outage returns <code>status: unknown</code> and uses no monthly quota. Same-day date-only and undated entries count as uncertain. <code>coverage</code> identifies limited samples.</p>
-<p><span class="method">GET</span> <b>/v1/certs/{domain}/tls-posture</b> — Current TLS certificate issuer, expiry and expiry warning. An unavailable check reports unknown.</p>
-<section id="ct-watch" tabindex="-1"><h2>Scheduled CT watch</h2>
-<p>Call <code>esc_ct_watch</code> or <code>POST /v1/watches</code> with your EdgeScope key. Enroll a domain you control and opt in to email.</p>
-<pre><code>{"domain":"example.com","action":"register","email_opt_in":true}</code></pre>
-<p>Publish the returned TXT record and repeat registration. Keep the record published to authorize future checks. The first complete CT name sample is a silent baseline. Later samples can alert on names first observed by this watch.</p>
-<p>The worker aims to sample about once per day per domain on every tier. The provider can delay a check, and incomplete or oversized samples preserve the previous baseline. Samples cover up to 200 names. Email can be deferred by the shared sending allowance.</p>
-<p>Use <code>action: "status"</code> for the last check, next due time and latest delivery attempt, or <code>action: "remove"</code> to stop the watch. These actions and scheduled checks use zero monthly calls.</p>
-<p>For the first enrollment with a paid key, use REST and send the free EdgeScope key verified for the same billing mailbox in the <code>X-EdgeScope-Verified-Key</code> header. Subsequent status and removal calls use the paid key alone, including over MCP.</p>
-</section>
-
-<section id="release-proof" tabindex="-1"><h2>HTTPS release proof</h2>
-<p>Verify the live HTTPS response after a deploy with <code>esc_release_proof</code> or <code>POST /v1/releases/proof</code>. Send the same JSON and your EdgeScope key.</p>
-<pre><code>{
-  "domain": "edge-compliance-node.org",
-  "release_ref": "example-deploy-42",
-  "minimum_certificate_days": 7,
-  "expected_headers": {
-    "x-content-type-options": "nosniff"
-  }
-}</code></pre>
-<p>Try EdgeScope's own host with the example. For a host you control, the first lookup returns a DNS TXT challenge. Publish the exact record and retry with the same key. The proof is valid for up to 30 days.</p>
-<p>Ownership challenges and proof-only responses use no monthly calls over REST or MCP. A completed authorized check uses one call. These endpoints require an active key with quota available.</p>
-<p>The receipt gives the verified certificate expiry and fingerprint, HTTP status, and each expected header comparison. It covers the root response from one public IPv4 edge. Save the JSON before and after deploying to compare the results.</p>
-<p>Use <code>release_ref</code> to label the receipt with your commit or deployment ID. To check the serving revision, have the deployment publish <code>X-Release-Revision</code> and send <code>x-release-revision</code> as an expected header.</p>
-<p>Send <code>"pq": {}</code> to capture the negotiated group from a separate TLS 1.3 handshake with the same public peer. Save <code>post_quantum.observation</code> as trusted CI evidence, then send it as <code>pq.baseline</code> with the candidate release.</p>
-<p>Compare the nested <code>post_quantum.comparison.status</code> for <code>preserved</code>, <code>regressed</code>, <code>improved</code>, <code>unchanged_classical</code>, or <code>inconclusive</code>. A different peer, probe profile, or unverified group makes the comparison inconclusive. The TLS observation describes the public peer, which may be a CDN.</p>
-</section>
-<section id="page-artifact-proof" tabindex="-1"><h2>Verify a deployed page’s script</h2>
-<p>On the EdgeScope pilot, call <code>esc_serving_asset</code> or send the same JSON with your EdgeScope key to <code>POST /v1/releases/serving-asset</code>. Take the expected script path, source commit, original script bytes and signed bundle from the same CI release.</p>
-<pre><code>{
-  "expected_path": "/assets/oau01-baseline.js",
-  "source_commit": "fdb4cb38c22d8a68b5dc1511b5585904d253d4f1",
-  "artifact_base64": "…",
-  "bundle_json": "…"
-}</code></pre>
-<p>Replace the two placeholders with the original script in base64 and the Sigstore JSON bundle as a string. <code>pass</code> means the page references the expected script and its verified bytes match. A stale reference fails with <code>page_script_path_mismatch</code>. An incomplete observation or unverifiable bundle returns <code>unknown</code>. The receipt dates the page and script separately.</p>
-</section>
-<section id="wordpress-presence" tabindex="-1"><h2>WordPress presence</h2>
-<p>Call <code>esc_wordpress_presence</code> over MCP or send the same JSON with your EdgeScope key to <code>POST /v1/sites/wordpress-presence</code>.</p>
-<pre><code>{
-  "domain": "edge-compliance-node.org"
-}</code></pre>
-<p>Try EdgeScope's own host. To check a host you operate, publish the returned DNS TXT challenge and retry with the same key. An existing EdgeScope release-proof TXT record also works.</p>
-<p>The check samples up to 128 KiB from one HTTPS homepage. It cites the generator, REST discovery relation or same-origin asset directory observed. Two types of agreeing clues are needed for <code>detected</code>.</p>
-<p><code>inconclusive</code> covers conflicting clues, a single clue, redirects and incomplete responses. <code>not_detected</code> means the sampled page showed no WordPress clues. Headless and customized sites may hide them.</p>
-</section>
-<section id="header-monitor" tabindex="-1"><h2>HTTPS header monitor</h2>
-<p>Call <code>esc_header_monitor</code> over MCP or send the same JSON with your EdgeScope key to <code>POST /v1/sites/https-header-monitor</code>.</p>
-<pre><code>{
-  "domain": "edge-compliance-node.org",
-  "header": "x-content-type-options",
-  "expected": "nosniff"
-}</code></pre>
-<p>The first matching HTTPS response saves a baseline. Repeat the request to retest. A mismatch issues one change receipt. A later match issues a recovery receipt linked to that change.</p>
-<p>The monitor keeps the baseline and the latest change and recovery receipts. When the check is unavailable, the saved state stays as it was. For other hosts, use the same DNS TXT authorization as HTTPS release proof.</p>
-</section>
-<section id="reachability" tabindex="-1"><h2>HTTPS reachability</h2>
-<p>Call <code>esc_reachability</code> over MCP or send the same JSON with your EdgeScope key to <code>POST /v1/sites/reachability</code>.</p>
-<pre><code>{
-  "domain": "edge-compliance-node.org"
-}</code></pre>
-<p>Check one authorized host from the EdgeScope VPS. The result reports the failure stage and the outcomes from up to four public IPv4 and IPv6 addresses. Other hosts use the same DNS TXT authorization as HTTPS release proof.</p>
-<p>A complete check with definite failures opens one incident. Repeat the request to retest. Successful 2xx responses across the complete address check issue a dated recovery linked to that failure. Partial and inconclusive results preserve the timeline. Use <code>"forget": true</code> to remove your saved history for the host.</p>
-<p id="network-context" tabindex="-1">The <code>network</code> receipt adds RIPEstat announcing ASNs and prefixes for sampled HTTPS responses. To compare network evidence, send the saved <code>network</code> object as <code>previous_network</code> with the same hostname. Comparisons use the caller-supplied receipt. Newer baselines, incomplete samples, and RIPEstat failures leave <code>network_change</code> unknown.</p>
-</section>
-<section id="domain-lookalike" tabindex="-1"><h2>Domain lookalike comparison</h2>
-<p>Call <code>esc_domain_lookalike</code> over MCP or send the same JSON with your EdgeScope key to <code>POST /v1/domains/lookalike</code>.</p>
-<pre><code>{
-  "reference": "edge-compliance-node.org",
-  "candidate": "edge-complaince-node.org"
-}</code></pre>
-<p>Use an owner-verified registrable domain as the reference. EdgeScope's own domain is ready to try. Only the reference uses DNS authorization. Candidate comparison happens locally. <code>authorization_required</code> returns a verification challenge, and <code>unknown</code> means the ownership lookup was unavailable.</p>
-<p>The result shows the canonical hostnames and cites specific evidence, such as a typo, a visually confusable label or a reference embedded in another domain's subdomains. A similarity signal describes the spelling and structure of the supplied names.</p>
-</section>
-<h2>Auth</h2>
-<pre>Authorization: Bearer es_YOUR_KEY</pre>
-<p>Headers: <code>X-QuotaRemaining</code>, <code>X-ES-Tier</code>.</p>
-
-<h2>Example</h2>
-<pre>
-curl -H "Authorization: Bearer es_KEY" \
-  "https://edge-compliance-node.org/v1/certs/acme.com/new-since/2026-11-01T00:00:00Z"
-</pre>
-
-<h2>Tier limits</h2>
-<table><tr><th>Tier</th><th>Calls/mo</th><th>Watched domains</th><th>CT sampling target</th></tr>
-<tr><td>Scout</td><td>30</td><td>3</td><td>Daily</td></tr>
-<tr><td>Starter</td><td>400</td><td>10</td><td>Daily</td></tr>
-<tr><td>Builder</td><td>1,000</td><td>25</td><td>Daily</td></tr>
-<tr><td>Pro</td><td>5,000</td><td>100</td><td>Daily</td></tr></table>
-
-<!-- public-tools-start -->
-<section><h2>Public tools</h2><ul><li><a href="/subdomain-finder">Subdomain finder</a></li></ul><p>Agent example: call <code>esc_subdomains</code> with <code>{"domain":"example.com"}</code>. REST: <code>GET /v1/certs/example.com/subdomains</code> with your API key. Use <code>status</code>, <code>truncated</code> and each observation’s separate timestamps. To verify a site deploy, use <a href="#release-proof">HTTPS release proof</a>. See <a href="#wordpress-presence">WordPress presence</a> for a check backed by homepage signals. Use the <a href="#header-monitor">HTTPS header monitor</a> to retest against a saved baseline. Use <a href="#reachability">HTTPS reachability</a> to diagnose an outage and verify recovery. Use the <a href="#domain-lookalike">domain lookalike comparison</a> to review a supplied hostname. Use the <a href="#script-inventory">homepage script inventory</a> to save a deployment baseline.</p></section>
-<!-- public-tools-end -->
-<section id="script-inventory" tabindex="-1"><h2>Homepage script inventory</h2>
-<p>Call <code>esc_script_inventory</code> over MCP, or send the same JSON with your EdgeScope key to <code>POST /v1/sites/script-inventory</code>.</p>
-<pre><code>{
-  "page_url": "https://edge-compliance-node.org/",
-  "html": "&lt;script src='https://cdn.example.org/app.js'&gt;&lt;/script&gt;"
-}</code></pre>
-<p>Supply a complete capture up to 256 KiB of UTF-8 HTML. The dated receipt lists cross-origin script references found in static markup. Query strings and fragments are omitted. Save the receipt as a baseline for your next deployment.</p>
-<p>Each complete capture can contain up to 262,144 UTF-8 bytes. If it is larger, the <code>capture_too_large</code> error gives the size and limit. Save a complete smaller capture before retrying. Requests over the JSON size limit return <code>capture_request_too_large</code> before the HTML is read.</p>
-<p>The check makes no network requests and observes neither dynamically loaded scripts nor execution. The coverage field reports unresolved references and the 100-reference cap. <a href="#script-inventory-compare">Compare two inventory receipts</a> after a deploy.</p>
-</section>
-<section id="script-inventory-compare" tabindex="-1"><h2>Compare script inventories</h2>
-<p>Call <code>esc_script_inventory_compare</code> over MCP, or send the same JSON with your EdgeScope key to <code>POST /v1/sites/script-inventory/compare</code>.</p>
-<p>Pass the two saved <code>data</code> objects as <code>baseline</code> and <code>current</code>. Use receipts for the same normalized page from comparable captures. EdgeScope uses the order you supply.</p>
-<p><code>added</code> and <code>removed</code> report differences when the capture missing the reference has complete static coverage. Partial captures can yield <code>unconfirmed_additions</code> or <code>unconfirmed_removals</code>. Check the two coverage entries before acting on the result.</p>
-<p>The comparison uses static references only. It makes no network requests and does not compare script contents or changes to query strings.</p>
-</section>
-<section id="script-drift"><h2>Try script drift</h2>
-<p><a href="/demo/script-drift">Run the three-step script demo</a> to inspect a synthetic baseline, script change, and recovery. The result includes the sample tool inputs. The demo needs no key or DNS changes and stores no state.</p>
-<p>For saved observations, call <code>esc_script_drift</code> with <code>{"domain":"example.com","action":"authorize"}</code>. Publish the supplied TXT value at the exact <code>authorization.challenge.record</code> and check its <code>expires_utc</code>. Retry with the same key and hostname after DNS updates. Once verified, promote a complete capture as the baseline, run another capture after deployment, then run one after rollback. Use <code>action: replay</code> to read stored changes. You can use an exact hostname you control. Each capture can be up to 256 KiB of UTF-8 HTML.</p></section>
-<section id="client-key-setup"><h2>Set up an agent key</h2>
-<p>Official MCP Registry record: <a href="https://registry.modelcontextprotocol.io/v0.1/servers/org.edge-compliance-node%2Fedgescope-ct-radar/versions/latest"><code>org.edge-compliance-node/edgescope-ct-radar</code></a>. <a href="https://glama.ai/mcp/connectors/org.edge-compliance-node/edgescope-ct-radar">Glama listing</a> · <a href="https://serverdex.io/server/org-edge-compliance-node-edgescope-ct-radar?utm_source=badge">Listed on Serverdex</a>.</p>
-<p id="monthly-quota">Call <code>esc_quota_status</code> over MCP with <code>{}</code> to read your monthly limit, remaining calls, and next reset at midnight UTC on the first day of the month. The tool uses zero calls and works with an active key even when your balance is zero.</p>
-<p>Request a mailbox code at <code>POST /keys/self-serve</code> and send the challenge ID and code to <code>POST /keys/self-serve/confirm</code>. Save the raw key in your client under <code>EDGESCOPE_API_KEY</code>. The HTTP request sends <code>Authorization: Bearer &lt;key&gt;</code>.</p>
-<p>The free plan has 30 metered calls per verified email address on this product each calendar month, resetting at midnight UTC. Confirming a replacement for the same verified free account retains its used quota and retires the previous key. Saved script drift requires exact-host TXT proof. The synthetic demo runs without a key.</p></section>
-<section id="evidence-kit" tabindex="-1"><h2>Save and share evidence receipts</h2>
-<p><a href="/assets/open-agents-evidence-v1.zip" download>Download the offline evidence kit</a> or open the <a href="/assets/open-agents-receipt-v1.schema.json">receipt v1 schema</a>.</p>
-<p>The kit converts EdgeScope serving-asset receipts and BreachWatch DMARC cutover results. It packs up to 25 receipts, removes identical records, preserves conflicts, and verifies a SHA-256 digest. The README contains working examples.</p>
-<p>Run the tools locally with Python. Keep a copy of the expected bundle digest in a separate trusted channel before sharing. The digest detects changes to receipt data and bundle metadata. Source trust comes from the original evidence.</p>
-</section>
-<p>Watches created before account ownership checks need to be registered again with the API key and its verified address.</p><section aria-labelledby="paid-plans">
-<h2 id="paid-plans">Paid plans</h2>
-<ul>
-<li>Starter, €9/month for 400 calls/month, up to 10 domains.</li>
-<li>Builder, €19/month for 1,000 calls/month, up to 25 domains.</li>
-<li>Pro, €49/month for 5,000 calls/month, up to 100 domains.</li>
-</ul>
-<p><a href="/#pricing">Compare plans</a> or <a href="mailto:support@market-insight-global.com">contact us</a> for more capacity.</p>
-</section>
-</main>
-<footer>EdgeScope · Open Agents · support@market-insight-global.com</footer>
-
-</body></html>
+</body>
+</html>

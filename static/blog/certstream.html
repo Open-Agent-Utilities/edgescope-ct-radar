@@ -16,9 +16,10 @@
 <meta name="twitter:title" content="CertStream explained for domain owners">
 <meta name="twitter:image" content="https://edge-compliance-node.org/og.png">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
-<link rel="stylesheet" href="/assets/public-tool.css">
+<link rel="stylesheet" href="/assets/public-tool.css?v=20261220e">
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "22ab93d73734411f80b3c9e38cd035c1"}'></script>
 </head><body><a class="skip" href="#main">Skip to content</a>
-<header><div class="frame header"><a class="brand" href="/">EdgeScope</a><nav aria-label="Primary"><a href="/subdomain-finder">Subdomain finder</a><a href="/guides/mcp-server-setup">MCP setup</a><a href="/docs">API docs</a></nav></div></header>
+<header><div class="frame header"><a class="brand" href="/">EdgeScope</a><nav aria-label="Primary"><a href="/#audit">PCI 4.0.1 Audit</a><a href="/#pricing">Pricing</a><a href="/subdomain-finder">Subdomain finder</a><a href="/guides/index">Guides</a><a href="/docs">API docs</a></nav></div></header>
 <main id="main" class="frame guide">
 <div class="intro">
 <h1>CertStream explained for domain owners</h1>
@@ -63,12 +64,12 @@ certstream.listen_for_events(
 <aside class="product" aria-label="EdgeScope">
 <div>
 <h2>Ask your agent about the domains you run</h2>
-<p>EdgeScope lists subdomains from Certificate Transparency logs and reports TLS posture, over REST or MCP.</p>
+<p>EdgeScope audits checkout scripts and HTTP security headers for PCI DSS 4.0.1 (6.4.3 &amp; 11.6.1) alongside CT subdomains and live TLS posture, with 15 free keyless MCP calls/day.</p>
 <p><a href="/guides/claude-code-mcp-server-setup">Claude Code setup</a> is optional for the REST walkthrough. The <a href="https://code.claude.com/docs/en/quickstart">CLI</a> command shown registers EdgeScope <a href="https://code.claude.com/docs/en/mcp">privately for you in this project</a>. A project’s <code>.mcp.json</code> can be shared with the team.</p>
 <p>Keep your <a href="/docs#get-access">free key</a> out of commands, shell history, configuration files and version control. In <code>.mcp.json</code>, use <code>Bearer ${EDGESCOPE_KEY}</code>. Before supplying the key through the environment, verify that the authorization header goes only to <code>https://edge-compliance-node.org/mcp</code>. Approve only servers you trust.</p>
 <a class="button-link" href="https://edge-compliance-node.org/">See what EdgeScope does</a>
 </div>
-<pre tabindex="0"><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp --header "Authorization: Bearer YOUR_KEY"</code></pre>
+<pre tabindex="0"><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp</code></pre>
 </aside>
 
 <h2>How to check the certificate your server presents</h2>
@@ -108,8 +109,8 @@ certstream.listen_for_events(
 <p>Connect your agent to check certificate issuers and expiry dates for the domains you run.</p>
 <a class="button-link" href="https://edge-compliance-node.org/docs#get-access">Get a free key</a>
 </div>
-<pre tabindex="0"><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp --header "Authorization: Bearer YOUR_KEY"</code></pre>
+<pre tabindex="0"><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp</code></pre>
 </aside>
 </main>
-<footer><div class="frame footer"><a href="/">Open Agents · EdgeScope</a><nav aria-label="Footer"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:support@market-insight-global.com">Contact</a></nav></div></footer>
+<footer><div class="frame footer"><a href="/">Open Agents · EdgeScope</a><nav aria-label="Footer"><a href="/docs">Docs</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav></div></footer>
 </body></html>

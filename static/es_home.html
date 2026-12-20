@@ -1,5 +1,10 @@
 <!DOCTYPE html>
-<html lang="en"><head>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EdgeScope | Hybrid PCI DSS 4.0.1 (6.4.3 &amp; 11.6.1) Compliance Node</title>
+<meta name="description" content="Audit checkout scripts with live SHA-384 SRI calculation (excluding rolling payment SDKs like Stripe.js), fingerprint HTTP security headers, collect real-user CSP reports, deploy Cloudflare Worker fixes, and export Ed25519 signed QSA evidence.">
 <link rel="canonical" href="https://edge-compliance-node.org/">
 <meta property="og:image" content="https://edge-compliance-node.org/og.png">
 <meta property="og:image:width" content="1200">
@@ -7,162 +12,408 @@
 <meta property="og:site_name" content="EdgeScope">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://edge-compliance-node.org/">
-<meta property="og:title" content="EdgeScope">
-<meta property="og:description" content="Certificate Transparency, subdomain inventory, and TLS monitoring via REST and MCP.">
+<meta property="og:title" content="EdgeScope | Hybrid PCI DSS 4.0.1 Compliance Node">
+<meta property="og:description" content="PCI DSS 4.0.1 Requirements 6.4.3 &amp; 11.6.1 checkout script auditing, real-user CSP violation collector, Cloudflare Worker remedies, and Ed25519 signed QSA receipts.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="EdgeScope">
-<meta name="twitter:description" content="Certificate Transparency, subdomain inventory, and TLS monitoring via REST and MCP.">
+<meta name="twitter:title" content="EdgeScope | Hybrid PCI DSS 4.0.1 Compliance Node">
+<meta name="twitter:description" content="Audit payment-page scripts &amp; headers for PCI DSS 4.0.1 (6.4.3 &amp; 11.6.1) with Ed25519 QSA receipts over REST and keyless MCP.">
 <meta name="twitter:image" content="https://edge-compliance-node.org/og.png">
 <link rel="icon" type="image/png" sizes="64x64" href="/favicon.ico">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>EdgeScope — CT Radar API</title>
-<meta name="description" content="Certificate Transparency subdomain and TLS radar. Free tier.">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "22ab93d73734411f80b3c9e38cd035c1"}'></script>
+<script defer src="/assets/pci-home.js"></script>
 <style>
-:root{--ink:#12202b;--accent:#0ea5a5;--bg:#f4fcfc;--line:#d6eaea;--card:#fff}
+:root{
+  --ink:#10202b;--muted:#425b66;--brand:#0c6e74;--brand-dark:#084f54;
+  --brand-soft:#dff3f3;--line:#cbe2e2;--page:#f3f9f9;--paper:#ffffff;
+  --ok-bg:#e6f6ee;--ok-ink:#0b5d3a;--ok-bd:#9ad7ba;
+  --warn-bg:#fef6e4;--warn-ink:#8a4f00;--warn-bd:#f0ca7d;
+  --err-bg:#fdecec;--err-ink:#991b1b;--err-bd:#f1aaaa;
+  --code-bg:#091f24;--code-ink:#c7f2f2;
+}
 *{box-sizing:border-box;margin:0;padding:0}
-body{font:16px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:var(--ink);background:var(--bg)}
-.wrap{max-width:1060px;margin:0 auto;padding:24px}
-header{border-bottom:1px solid var(--line);padding:16px 0;display:flex;justify-content:space-between}
-.logo{font-weight:700;font-size:19px}
-nav a{margin-left:22px;color:var(--accent);text-decoration:none;font-size:14px}
-h1{font-size:32px;margin:40px 0 12px;letter-spacing:-.02em}
-.sub{color:#3e5a64;font-size:17px;max-width:660px}
-.cta{display:inline-block;background:var(--accent);color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:20px}
-.badge{background:#ccf3f3;color:#046b6b;padding:3px 10px;border-radius:99px;font-size:12px;margin-left:10px}
-h2{margin:40px 0 10px;font-size:23px}
-pre{background:#082025;color:#cdf3f3;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
-table{width:100%;border-collapse:collapse;font-size:14px;margin:12px 0}
-th,td{padding:9px;border-bottom:1px solid var(--line);text-align:left}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:28px 0}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
-.card.hl{outline:2px solid var(--accent)}
-.price{font-size:26px;font-weight:700;margin:6px 0}
-ul.feat{list-style:none;font-size:14px;margin-top:10px}
-ul.feat li{padding:3px 0;border-top:1px dashed var(--line)}
-.btn{display:inline-block;padding:8px 14px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600;margin-top:10px;background:#cff3f3;color:#056464}
-footer{border-top:1px solid var(--line);margin-top:52px;padding:18px 0;color:#5c7c7c;font-size:13px}
+body{font:16px/1.6 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:var(--ink);background:var(--page);-webkit-font-smoothing:antialiased}
+a{color:var(--brand);text-underline-offset:3px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+header{background:rgba(243,249,249,.95);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20;backdrop-filter:blur(8px)}
+.nav-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);font-weight:750;font-size:18px;letter-spacing:-.02em}
+.brand-dot{width:11px;height:11px;border-radius:3px;background:var(--brand);display:inline-block}
+nav{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+nav a{text-decoration:none;font-size:14px;font-weight:550;color:var(--muted)}
+nav a:hover{color:var(--brand)}
+.nav-cta{background:var(--brand);color:#fff !important;padding:8px 14px;border-radius:7px;font-weight:650}
+.nav-cta:hover{background:var(--brand-dark)}
 
-.mcp-setup{max-width:100%;margin:1.75rem 0}
-.mcp-setup h2{margin:0 0 .45rem}
-.mcp-setup details{margin:.5rem 0}
-.mcp-setup details p{margin:.4rem 0}
-.mcp-setup summary{cursor:pointer;font-weight:600;min-height:28px}
-.mcp-setup pre,.mcp-call pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
-.mcp-setup pre code,.mcp-call pre code{padding:0;background:transparent;color:inherit}
-.mcp-url{overflow-wrap:anywhere}
-.mcp-compatible{margin-top:.65rem}
-@media (min-width:540px) and (max-width:980px){.pricing-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:539px){.pricing-grid{grid-template-columns:minmax(0,1fr)}}
-</style><script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "22ab93d73734411f80b3c9e38cd035c1"}'></script>
+.hero{padding:42px 0 26px}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--brand);background:var(--brand-soft);border:1px solid #a8d8db;padding:5px 11px;border-radius:999px;margin-bottom:14px}
+h1{font-size:clamp(30px,4.5vw,44px);line-height:1.1;letter-spacing:-.035em;max-width:25ch;margin-bottom:14px}
+.lead{font-size:17px;color:var(--muted);max-width:68ch;margin-bottom:20px}
+.hero-meta{display:flex;flex-wrap:wrap;gap:10px 22px;font-size:13.5px;color:var(--muted);margin-bottom:22px}
+.hero-meta strong{color:var(--ink)}
+
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:24px;box-shadow:0 12px 30px rgba(12,110,116,.06);margin-bottom:32px}
+.panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.panel-head h2{font-size:21px;letter-spacing:-.02em}
+.panel-sub{font-size:14px;color:var(--muted);margin-top:4px}
+
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;align-items:center}
+.presets-label{font-size:12.5px;font-weight:650;color:var(--muted);margin-right:4px}
+.preset-btn{font:600 13px/1.2 inherit;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:#f7fcfc;color:var(--ink);cursor:pointer}
+.preset-btn:hover{border-color:var(--brand);background:var(--brand-soft);color:var(--brand-dark)}
+.preset-tag{font-size:11px;font-weight:750;padding:2px 6px;border-radius:4px;margin-left:6px;display:inline-block}
+.tag-allow{background:var(--ok-bg);color:var(--ok-ink)}
+.tag-review{background:var(--warn-bg);color:var(--warn-ink)}
+.tag-block{background:var(--err-bg);color:var(--err-ink)}
+
+.audit-bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.audit-bar input{flex:1;min-width:260px;height:44px;border:1px solid #96b8bc;border-radius:8px;padding:0 14px;font:15px inherit;color:var(--ink)}
+.audit-bar input:focus{outline:2px solid var(--brand);border-color:var(--brand)}
+.btn-primary{background:var(--brand);color:#fff;border:1px solid var(--brand);border-radius:8px;padding:10px 18px;font:650 14.5px inherit;cursor:pointer;min-height:44px}
+.btn-primary:hover{background:var(--brand-dark)}
+.btn-primary:disabled{opacity:.65;cursor:progress}
+.btn-secondary{background:#fff;color:var(--brand);border:1px solid var(--line);border-radius:8px;padding:8px 14px;font:600 13.5px inherit;cursor:pointer;min-height:40px;text-decoration:none;display:inline-flex;align-items:center}
+.btn-secondary:hover{border-color:var(--brand);background:var(--brand-soft)}
+.status-msg{margin-top:10px;font-size:13.5px;color:var(--muted)}
+
+.verdict-box{margin-top:20px;border-top:1px solid var(--line);padding-top:20px}
+.verdict-banner{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:15px 18px;border-radius:10px;border:1px solid var(--line)}
+.verdict-banner.v-PASS_BASELINE{background:var(--ok-bg);border-color:var(--ok-bd);color:var(--ok-ink)}
+.verdict-banner.v-ACTION_REQUIRED{background:var(--warn-bg);border-color:var(--warn-bd);color:var(--warn-ink)}
+.verdict-banner.v-CRITICAL_GAPS{background:var(--err-bg);border-color:var(--err-bd);color:var(--err-ink)}
+.verdict-pill{font-size:18px;font-weight:800;letter-spacing:.02em}
+.verdict-stats{font-size:13.5px;font-weight:650}
+
+.finding-list{margin:14px 0;display:grid;gap:8px}
+.finding-item{padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:#f9fcfc;font-size:13.5px;display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.finding-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:4px;white-space:nowrap}
+.sev-ok{background:var(--ok-bg);color:var(--ok-ink)}
+.sev-low,.sev-medium{background:var(--warn-bg);color:var(--warn-ink)}
+.sev-high,.sev-critical{background:var(--err-bg);color:var(--err-ink)}
+
+.out-tabs,.mcp-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0 12px}
+.out-tab-btn,.mcp-tab-btn{font:600 13px inherit;padding:7px 13px;border-radius:7px;border:1px solid var(--line);background:#fff;color:var(--muted);cursor:pointer}
+.out-tab-btn.active,.mcp-tab-btn.active{background:var(--brand);color:#fff;border-color:var(--brand)}
+
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+table{width:100%;border-collapse:collapse;font-size:13.5px;min-width:640px}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:#ebf5f5;font-weight:700;color:var(--ink)}
+tr:last-child td{border-bottom:0}
+tr.hl-row td{background:#ecf9f9;font-weight:550}
+.mono-cell{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;overflow-wrap:anywhere}
+.missing-val{color:var(--err-ink);font-weight:600}
+
+.code-box{background:var(--code-bg);color:var(--code-ink);padding:15px;border-radius:10px;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.sub-label{font-size:13px;font-weight:700;color:var(--ink);margin:12px 0 6px}
+.receipt-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0 12px}
+.verify-badge{font-size:12.5px;font-weight:700;color:var(--ok-ink)}
+.disclaimer{margin-top:14px;font-size:12.5px;color:var(--muted)}
+
+section.block{margin:40px 0}
+section.block h2{font-size:25px;letter-spacing:-.025em;margin-bottom:8px}
+section.block .sub{color:var(--muted);font-size:15px;margin-bottom:16px;max-width:70ch}
+.copy-row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap;font-size:13.5px;color:var(--muted)}
+
+.pricing-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:18px}
+.tier-card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:22px 18px;display:flex;flex-direction:column;position:relative}
+.tier-card.featured{border:2px solid var(--brand);box-shadow:0 12px 28px rgba(12,110,116,.1)}
+.tier-badge{position:absolute;top:14px;right:14px;font-size:11px;font-weight:750;text-transform:uppercase;letter-spacing:.04em;background:var(--brand);color:#fff;padding:3px 8px;border-radius:999px}
+.tier-card h3{font-size:18px;margin-bottom:6px}
+.tier-price{font-size:30px;font-weight:800;letter-spacing:-.03em;color:var(--ink)}
+.tier-price span{font-size:15px;font-weight:500}
+.tier-usd{font-size:12.5px;color:var(--muted);margin-bottom:12px}
+.tier-list{list-style:none;font-size:13.5px;color:var(--muted);margin-bottom:18px;flex:1}
+.tier-list li{padding:6px 0;border-top:1px dashed var(--line)}
+.tier-list strong{color:var(--ink)}
+.tier-btn{display:block;text-align:center;padding:10px 14px;border-radius:8px;text-decoration:none;font-weight:650;font-size:14px;background:var(--brand-soft);color:var(--brand-dark);border:1px solid #a8d8db}
+.tier-btn:hover{background:var(--brand);color:#fff;border-color:var(--brand)}
+.tier-card.featured .tier-btn{background:var(--brand);color:#fff;border-color:var(--brand)}
+.tier-card.featured .tier-btn:hover{background:var(--brand-dark)}
+.pricing-note{margin-top:14px;font-size:13.5px;color:var(--muted)}
+
+footer{border-top:1px solid var(--line);margin-top:56px;padding:26px 0 38px;color:var(--muted);font-size:13.5px}
+.foot-row{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;flex-wrap:wrap}
+.foot-links{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px}
+.badges{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px}
+
+@media (max-width:960px){.pricing-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){
+  header{position:static}
+  .pricing-grid{grid-template-columns:minmax(0,1fr)}
+  nav{gap:10px 14px}
+  .panel{padding:16px}
+}
+@media print{
+  header,footer,#mcp-setup,#pricing,.presets,.audit-bar,.out-tabs,.receipt-actions{display:none !important}
+  .out-pane{display:block !important}
+  body{background:#fff}
+}
+</style>
 </head>
 <body>
-<header><div class="wrap" style="display:flex;justify-content:space-between;align-items:center;padding:0">
-<div class="logo">EdgeScope</div>
-<nav><a href="#pricing">Pricing</a><a href="/docs">Docs</a><a href="/guides/index">Guides</a><a href="mailto:support@market-insight-global.com">Contact</a>
-<a href="/subdomain-finder">Subdomain finder</a></nav>
-</div></header>
+<header>
+  <div class="wrap nav-row">
+    <a class="brand" href="/"><span class="brand-dot" aria-hidden="true"></span>EdgeScope</a>
+    <nav aria-label="Main">
+      <a href="#audit">PCI 4.0.1 Audit</a>
+      <a href="#mcp-setup">MCP Setup</a>
+      <a href="#pricing">Pricing</a>
+      <a href="/docs">Docs</a>
+      <a href="/guides/index">Guides</a>
+      <a href="/subdomain-finder">CT Subdomains</a>
+      <a class="nav-cta" href="/docs#get-access">Free API Key</a>
+    </nav>
+  </div>
+</header>
+
 <main class="wrap">
-<h1>Watch for new subdomains in Certificate Transparency</h1>
-<p class="sub">Sample CT names for an owned domain daily. Get an email when the watch first observes a new name. Read watch status and TLS evidence through REST or MCP.</p>
-<p><a class="cta" href="/docs#get-access">Get a free API key</a><span class="badge">no card needed</span></p>
-<p class="mcp-compatible">Works with Claude, Cursor and other MCP clients.</p>
+  <section class="hero">
+    <div class="eyebrow">Edge Compliance Node · PCI DSS 4.0.1 (6.4.3 &amp; 11.6.1) · v2.0</div>
+    <h1>Audit payment-page scripts and headers for PCI DSS 4.0.1 in seconds.</h1>
+    <p class="lead">One API or keyless MCP call inventories checkout scripts, computes live SHA-384 SRI hashes (automatically excluding rolling payment SDKs like Stripe.js so checkouts never break), flags tag managers on card-entry pages, fingerprints HTTP security headers, and generates drop-in CSP, SRI, Cloudflare Worker, and Ed25519 signed QSA evidence.</p>
+    <div class="hero-meta">
+      <span><strong>15 free keyless MCP calls/day</strong> (zero signup)</span>
+      <span><strong>Live real-user CSP collector</strong> (legacy + Reporting API)</span>
+      <span><strong>Ed25519 QSA receipts</strong> verifiable offline</span>
+    </div>
+  </section>
 
-<section class="mcp-setup" aria-labelledby="connect-agent">
-  <h2 id="connect-agent">Connect your agent</h2>
-  <p>MCP URL <code class="mcp-url">https://edge-compliance-node.org/mcp</code></p>
-  <p>Replace <code>YOUR_KEY</code> with your free API key.</p>
-  <details>
-    <summary>Claude Code</summary>
-    <p>Run this command in your terminal.</p>
-    <pre tabindex="0"><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp --header &quot;Authorization: Bearer YOUR_KEY&quot;</code></pre>
-  </details>
-  <details>
-    <summary>Cursor</summary>
-    <p>Add this server to your Cursor <code>mcp.json</code>.</p>
-    <pre tabindex="0"><code>{
-  &quot;mcpServers&quot;: {
-    &quot;edgescope&quot;: {
-      &quot;url&quot;: &quot;https://edge-compliance-node.org/mcp&quot;,
-      &quot;headers&quot;: {
-        &quot;Authorization&quot;: &quot;Bearer YOUR_KEY&quot;
-      }
-    }
-  }
-}</code></pre>
-  </details>
-  <details>
-    <summary>Claude Desktop</summary>
-    <p>With Node.js installed, add this server to <code>claude_desktop_config.json</code> and restart Claude Desktop.</p>
-    <pre tabindex="0"><code>{
-  &quot;mcpServers&quot;: {
-    &quot;edgescope&quot;: {
-      &quot;command&quot;: &quot;npx&quot;,
-      &quot;args&quot;: [
-        &quot;-y&quot;,
-        &quot;mcp-remote&quot;,
-        &quot;https://edge-compliance-node.org/mcp&quot;,
-        &quot;--header&quot;,
-        &quot;Authorization:${AUTH_HEADER}&quot;
-      ],
-      &quot;env&quot;: {
-        &quot;AUTH_HEADER&quot;: &quot;Bearer YOUR_KEY&quot;
-      }
-    }
-  }
-}</code></pre>
-  </details>
-  
-</section>
+  <section id="audit" class="panel" aria-labelledby="audit-title">
+    <div class="panel-head">
+      <div>
+        <h2 id="audit-title">Live Checkout PCI DSS 4.0.1 Pre-Audit (6.4.3 &amp; 11.6.1)</h2>
+        <p class="panel-sub">Inspect any public HTTPS page right now with zero signup, or load the synthetic tampered checkout demo.</p>
+      </div>
+      <a class="btn-secondary" href="/.well-known/edgescope-signing-key.json">Public Ed25519 Key</a>
+    </div>
 
+    <div class="presets" role="group" aria-label="Live audit presets">
+      <span class="presets-label">Try instantly:</span>
+      <button type="button" class="preset-btn" data-preset="clean">Audit Clean HTTPS Baseline (EdgeScope)<span class="preset-tag tag-allow">PASS</span></button>
+      <button type="button" class="preset-btn" data-preset="tampered">Synthetic Tampered Checkout (Stripe.js + GTM + Missing SRI)<span class="preset-tag tag-block">CRITICAL</span></button>
+    </div>
 
-<h2>Sample</h2>
-<pre>
-GET /v1/certs/acme.com/new-since/2026-11-01T00:00:00Z
+    <form id="pci-form" class="audit-bar">
+      <input id="pci-url" type="url" placeholder="https://shop.example.com/checkout" maxlength="2048" required autocomplete="off" spellcheck="false" aria-label="Checkout URL to audit">
+      <button id="pci-submit" type="submit" class="btn-primary">Run PCI 4.0.1 Audit</button>
+    </form>
+    <p id="pci-status" class="status-msg" role="status" aria-live="polite"></p>
 
-{
-  "new_subdomains": ["beta-api.acme.com", "vpn-staging.acme.com"],
-  "count": 2
-}
-</pre>
+    <div id="pci-result" class="verdict-box" hidden>
+      <div id="pci-banner" class="verdict-banner">
+        <div id="pci-verdict" class="verdict-pill"></div>
+        <div id="pci-stats" class="verdict-stats"></div>
+      </div>
 
-<h2>Signals we surface</h2>
-<table>
-<tr><th>Signal</th><th>Why it matters</th></tr>
-<tr><td>New name in a CT sample</td><td>A hostname to review when a service or certificate appears</td></tr>
-<tr><td>Certificate issuer and expiry</td><td>Check the certificate served by a hostname</td></tr>
-<tr><td>TLS posture on :443</td><td>Days-until-expiry, expiring-soon flag</td></tr>
-<tr><td>Forgotten staging/vpn/legacy subdomains</td><td>Common entry points attackers love</td></tr>
-</table>
+      <div id="pci-findings" class="finding-list"></div>
 
-<h2 id="pricing">Pricing</h2>
-<div class="grid pricing-grid">
-<div class="card"><h3>Scout</h3><div class="price">€0</div>
-<ul class="feat"><li>30 API calls/mo</li><li>Watch up to 3 domains</li><li>Daily CT sampling</li><li>Email alerts</li></ul></div>
-<div class="card"><h3>Starter</h3><div class="price">€9</div><div>per month</div>
-<ul class="feat"><li>400 calls/month</li><li>Watch up to 10 domains</li><li>Daily CT sampling</li><li>Email alerts</li></ul>
-<a class="btn" href="/pay/starter">Choose Starter</a></div>
-<div class="card hl"><h3>Builder</h3><div class="price">€19</div><div>per month</div>
-<ul class="feat"><li>1,000 calls/month</li><li>Watch up to 25 domains</li><li>Daily CT sampling</li><li>Email alerts</li></ul>
-<a class="btn" href="/pay/builder">Choose Builder</a></div>
-<div class="card"><h3>Pro</h3><div class="price">€49</div><div>per month</div>
-<ul class="feat"><li>5,000 calls/month</li><li>Watch up to 100 domains</li><li>Daily CT sampling</li><li>Email alerts</li></ul>
-<a class="btn" href="/pay/pro">Choose Pro</a></div>
-</div>
-<p>Need more capacity? <a href="mailto:support@market-insight-global.com">Contact us</a>.</p>
+      <div class="out-tabs" role="tablist">
+        <button type="button" class="out-tab-btn active" data-out="scripts">6.4.3 Scripts</button>
+        <button type="button" class="out-tab-btn" data-out="headers">11.6.1 Headers</button>
+        <button type="button" class="out-tab-btn" data-out="fixes">CSP &amp; SRI Fix</button>
+        <button type="button" class="out-tab-btn" data-out="worker">Cloudflare Worker</button>
+        <button type="button" class="out-tab-btn" data-out="receipt">Signed QSA Receipt</button>
+      </div>
 
-<p>Daily sampling targets one completed check per day. Email alerts require DNS proof and a verified inbox. <a href="/docs#ct-watch">Set up a CT watch</a>.</p>
+      <div id="pane-scripts" class="out-pane">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Script URL</th><th>Origin &amp; Category</th><th>SRI Status</th><th>6.4.3 Guidance / SHA-384</th></tr></thead>
+            <tbody id="scripts-tbody"></tbody>
+          </table>
+        </div>
+      </div>
 
-<h2>Built for agents</h2>
-<p>MCP manifest at <code>/.well-known/mcp-manifest.json</code>. Structured quota errors with upgrade URLs.
-Plain JSON everywhere. Per-call economics friendly to automated workflows.</p>
+      <div id="pane-headers" class="out-pane" hidden>
+        <p id="header-fp" class="sub-label"></p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>HTTP Security Header</th><th>Observed Value</th></tr></thead>
+            <tbody id="headers-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="pane-fixes" class="out-pane" hidden>
+        <p class="sub-label">Recommended Strict Content-Security-Policy &amp; Reporting-Endpoints</p>
+        <pre id="fix-csp" class="code-box"></pre>
+        <p class="sub-label">Ready-to-Paste SRI Script Tags (Rolling Payment SDKs Safely Excluded)</p>
+        <pre id="fix-sri" class="code-box"></pre>
+      </div>
+
+      <div id="pane-worker" class="out-pane" hidden>
+        <p class="sub-label">Drop-In Cloudflare Worker for Checkout Routes</p>
+        <pre id="fix-worker" class="code-box"></pre>
+      </div>
+
+      <div id="pane-receipt" class="out-pane" hidden>
+        <p id="receipt-meta" class="sub-label"></p>
+        <div class="receipt-actions">
+          <button type="button" id="pci-verify-sig" class="btn-secondary">Verify Signature Live</button>
+          <button type="button" id="pci-dl-csv" class="btn-secondary">Download 6.4.3 CSV Inventory</button>
+          <button type="button" id="pci-dl-json" class="btn-secondary">Download Signed QSA Pack JSON</button>
+          <button type="button" id="pci-print" class="btn-secondary">Print QSA Report</button>
+          <span id="pci-verify-status" class="verify-badge"></span>
+        </div>
+        <pre id="receipt-json" class="code-box"></pre>
+      </div>
+    </div>
+
+    <p class="disclaimer">Covers static HTML, fetched external script SHA-384 integrity, and HTTP security headers. Pair with our live real-user CSP violation collector and enforcing CSP/Worker to cover runtime DOM injections and active blocking. Decision-support evidence only; does not guarantee QSA audit passage.</p>
+  </section>
+
+  <section id="mcp-setup" class="block">
+    <h2>Zero-Config MCP Setup (Works Immediately Without a Key)</h2>
+    <p class="sub">Connect Claude Code, Cursor, Claude Desktop, or CI compliance agents directly to <code>https://edge-compliance-node.org/mcp</code>. Six read-only tools work immediately for 15 calls/IP/UTC day without an API key.</p>
+    <div class="mcp-tabs" role="tablist">
+      <button type="button" class="mcp-tab-btn active" data-tab="claude">Claude Code</button>
+      <button type="button" class="mcp-tab-btn" data-tab="cursor">Cursor</button>
+      <button type="button" class="mcp-tab-btn" data-tab="desktop">Claude Desktop</button>
+      <button type="button" class="mcp-tab-btn" data-tab="curl">cURL (Keyless)</button>
+    </div>
+    <pre id="mcp-code" class="code-box"></pre>
+    <div class="copy-row">
+      <span>Focused 8-tool MCP v2.0.0 surface: <code>esc_pci_audit</code>, <code>esc_verify_receipt</code>, <code>esc_script_drift_demo</code>, <code>esc_tls</code>, <code>esc_subdomains</code>, <code>esc_domain_lookalike</code>, <code>esc_pci_sites</code>, and <code>esc_account_status</code>.</span>
+      <button type="button" id="mcp-copy" class="btn-secondary">Copy snippet</button>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>How EdgeScope Compares to 2026 PCI 4.0.1 Vendors</h2>
+    <p class="sub">Enterprise client-side security suites charge five figures annually behind sales demos. EdgeScope delivers self-serve hybrid 6.4.3 &amp; 11.6.1 coverage with real-user CSP collection, Cloudflare Worker templates, and Ed25519 QSA receipts.</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Provider</th>
+            <th>2026 Pricing</th>
+            <th>6.4.3 Script &amp; SRI Check</th>
+            <th>Real-User CSP Collector</th>
+            <th>Ed25519 QSA Receipt &amp; Keyless MCP</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="hl-row">
+            <td><strong>EdgeScope</strong></td>
+            <td><strong>€49/mo</strong> Starter (10 URLs, 50k CSP reports)</td>
+            <td>Yes (rolling SDK-safe)</td>
+            <td>Yes (legacy + Reporting API)</td>
+            <td>Yes (both included)</td>
+          </tr>
+          <tr>
+            <td>cside</td>
+            <td>From $99/mo baseline business tier</td>
+            <td>Proxy-based</td>
+            <td>Proxy telemetry</td>
+            <td>No</td>
+          </tr>
+          <tr>
+            <td>Report URI Business</td>
+            <td>$197.99/mo monthly ($164.99/mo annual, 3 domains)</td>
+            <td>CSP reports only</td>
+            <td>Yes</td>
+            <td>No</td>
+          </tr>
+          <tr>
+            <td>Cloudflare Page Shield</td>
+            <td>Passive free; Client-Side Security Advanced $0.099/1k req</td>
+            <td>Enterprise / metered</td>
+            <td>Enterprise / metered</td>
+            <td>No</td>
+          </tr>
+          <tr>
+            <td>Reflectiz / Feroot / Jscrambler / Source Defense</td>
+            <td>Custom enterprise quote ($11k to $100k+/yr typical)</td>
+            <td>Yes</td>
+            <td>Agent / synthetic</td>
+            <td>No</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="pricing" class="block">
+    <h2>Transparent Monthly Pricing</h2>
+    <p class="sub">Run live pre-audits free with 15 keyless MCP calls/day. Upgrade for monitored checkout URLs, real-user CSP violation ingestion (with automatic browser-extension noise filtering), and production Ed25519 QSA receipts.</p>
+    <div class="pricing-grid">
+      <div class="tier-card">
+        <h3>Scout Free</h3>
+        <div class="tier-price">€0</div>
+        <div class="tier-usd">Forever free · no card needed</div>
+        <ul class="tier-list">
+          <li><strong>15 keyless MCP calls/day</strong> per IP</li>
+          <li><strong>30 verified audits/month</strong></li>
+          <li>1 monitored checkout URL</li>
+          <li>Trial Ed25519 signed receipts</li>
+        </ul>
+        <a class="tier-btn" href="/docs#get-access">Get Free Key</a>
+      </div>
+      <div class="tier-card">
+        <h3>Starter</h3>
+        <div class="tier-price">€49<span>/mo</span></div>
+        <div class="tier-usd">approx. $53 USD/month</div>
+        <ul class="tier-list">
+          <li><strong>2,000 audits/month</strong></li>
+          <li><strong>10 monitored payment URLs</strong></li>
+          <li><strong>50k CSP reports/month</strong></li>
+          <li><strong>Production Ed25519 QSA receipts</strong> + 6.4.3 CSV</li>
+        </ul>
+        <a class="tier-btn" href="/pay/starter">Choose Starter</a>
+      </div>
+      <div class="tier-card featured">
+        <span class="tier-badge">Most Popular</span>
+        <h3>Builder</h3>
+        <div class="tier-price">€99<span>/mo</span></div>
+        <div class="tier-usd">approx. $107 USD/month</div>
+        <ul class="tier-list">
+          <li><strong>10,000 audits/month</strong></li>
+          <li><strong>25 monitored payment URLs</strong></li>
+          <li><strong>250k CSP reports/month</strong></li>
+          <li>Cloudflare Worker templates &amp; drift alerts</li>
+        </ul>
+        <a class="tier-btn" href="/pay/builder">Choose Builder</a>
+      </div>
+      <div class="tier-card">
+        <h3>Pro</h3>
+        <div class="tier-price">€199<span>/mo</span></div>
+        <div class="tier-usd">approx. $216 USD/month</div>
+        <ul class="tier-list">
+          <li><strong>50,000 audits/month</strong></li>
+          <li><strong>100 monitored URLs</strong> (agency multi-merchant)</li>
+          <li><strong>1M CSP reports/month</strong></li>
+          <li>Production QSA packs &amp; priority SLA</li>
+        </ul>
+        <a class="tier-btn" href="/pay/pro">Choose Pro</a>
+      </div>
+    </div>
+    <p class="pricing-note">Need custom retention or enterprise volume? See <a href="/docs#get-access">API documentation</a>. All legacy Certificate Transparency, TLS posture, header-monitor, and script-drift REST routes remain supported on every tier.</p>
+  </section>
+</main>
 
 <footer>
-EdgeScope · operated by Open Agents · support@market-insight-global.com<br>
-Data derived from public Certificate Transparency logs. Not affiliated with crt.sh or Google.
-© 2026 Open Agents
- <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a><br>
-<a href="https://serverdex.io/server/org-edge-compliance-node-edgescope-ct-radar?utm_source=badge"><img src="https://serverdex.io/brand/badge.svg" alt="EdgeScope listed on Serverdex" width="123" height="40" loading="lazy"></a>
+  <div class="wrap">
+    <div class="foot-row">
+      <div>
+        <strong>EdgeScope</strong> · Hybrid PCI DSS 4.0.1 Compliance Node · Operated by Evelaina MB (Open Agents)<br>
+        Live HTTP security header inspection, SHA-384 script integrity, real-user CSP telemetry, and Certificate Transparency monitoring.
+        <div class="foot-links">
+          <a href="/docs">API Docs</a>
+          <a href="/guides/index">Guides</a>
+          <a href="/subdomain-finder">CT Subdomain Finder</a>
+          <a href="/.well-known/edgescope-signing-key.json">Signing Key</a>
+          <a href="/terms">Terms</a>
+          <a href="/privacy">Privacy</a>
+        </div>
+      </div>
+      <div class="badges">
+        <a href="https://glama.ai/mcp/connectors/org.edge-compliance-node/edgescope-ct-radar" rel="noopener">Listed on Glama</a>
+        <a href="https://serverdex.io/server/org-edge-compliance-node-edgescope-ct-radar?utm_source=badge" rel="noopener"><img src="https://serverdex.io/brand/badge.svg" alt="EdgeScope listed on Serverdex" width="123" height="40" loading="lazy"></a>
+      </div>
+    </div>
+  </div>
 </footer>
-</main>
-</body></html>
+</body>
+</html>

@@ -16,9 +16,10 @@
 <meta name="twitter:title" content="X-Content-Type-Options: Set nosniff and Monitor It">
 <meta name="twitter:image" content="https://edge-compliance-node.org/og.png">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
-<link rel="stylesheet" href="/assets/public-tool.css">
+<link rel="stylesheet" href="/assets/public-tool.css?v=20261220e">
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "22ab93d73734411f80b3c9e38cd035c1"}'></script>
 </head><body><a class="skip" href="#main">Skip to content</a>
-<header><div class="frame header"><a class="brand" href="/">EdgeScope</a><nav aria-label="Primary"><a href="/subdomain-finder">Subdomain finder</a><a href="/guides/mcp-server-setup">MCP setup</a><a href="/docs">API docs</a></nav></div></header>
+<header><div class="frame header"><a class="brand" href="/">EdgeScope</a><nav aria-label="Primary"><a href="/#audit">PCI 4.0.1 Audit</a><a href="/#pricing">Pricing</a><a href="/subdomain-finder">Subdomain finder</a><a href="/guides/index">Guides</a><a href="/docs">API docs</a></nav></div></header>
 <main id="main" class="frame guide">
 <div class="intro">
 <h1>X-Content-Type-Options: nosniff and How to Set It</h1>
@@ -56,10 +57,10 @@
 <aside class="product" aria-label="EdgeScope">
 <div>
 <h2>Ask your agent about the domains you run</h2>
-<p>EdgeScope lists subdomains from Certificate Transparency logs and reports TLS posture, over REST or MCP.</p>
+<p>EdgeScope audits checkout scripts and HTTP security headers for PCI DSS 4.0.1 (6.4.3 &amp; 11.6.1) alongside CT subdomains and live TLS posture, with 15 free keyless MCP calls/day.</p>
 <a class="button-link" href="https://edge-compliance-node.org/">See what EdgeScope does</a>
 </div>
-<pre><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp --header "Authorization: Bearer YOUR_KEY"</code></pre>
+<pre><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp</code></pre>
 </aside>
 
 <h2>Check the header with curl</h2>
@@ -79,7 +80,8 @@
 </ul>
 <p>The <a href="https://owasp.org/projects/secure-headers-project">OWASP Secure Headers Project</a> describes the other response headers worth reviewing.</p>
 
-<h2>Monitor the header after you set it</h2>
+<h2>Monitor the header for PCI DSS 4.0.1 Requirement 11.6.1</h2>
+<p>Under <a href="/blog/pci-dss-6-4-3-11-6-1-script-header-monitoring">PCI DSS 4.0.1 Requirement 11.6.1</a>, payment pages must detect unauthorized changes to security-impacting HTTP headers (including <code>X-Content-Type-Options</code>, <code>Content-Security-Policy</code>, and <code>Strict-Transport-Security</code>) at least once every seven days. Run our <a href="/#audit">live PCI 4.0.1 auditor</a> to fingerprint all headers and generate a drop-in Cloudflare Worker.</p>
 <p>A config change can be reverted by a deploy or a CDN edit without anyone noticing. <a href="/">EdgeScope</a> has an <a href="/docs#header-monitor">HTTPS header monitor</a> for exactly this header. Call <code>esc_header_monitor</code> over MCP, or send the same JSON with your key to <code>POST /v1/sites/https-header-monitor</code>:</p>
 <pre><code>{
   "domain": "example.com",
@@ -104,8 +106,8 @@
 <p>Connect your agent and watch the header on the domains you run.</p>
 <a class="button-link" href="https://edge-compliance-node.org/docs#get-access">Get a free key</a>
 </div>
-<pre><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp --header "Authorization: Bearer YOUR_KEY"</code></pre>
+<pre><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp</code></pre>
 </aside>
 </main>
-<footer><div class="frame footer"><a href="/">Open Agents · EdgeScope</a><nav aria-label="Footer"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:support@market-insight-global.com">Contact</a></nav></div></footer>
+<footer><div class="frame footer"><a href="/">Open Agents · EdgeScope</a><nav aria-label="Footer"><a href="/docs">Docs</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav></div></footer>
 </body></html>
