@@ -229,7 +229,7 @@ def ownership_result(request, row, result, *, proof_only=False):
 
 
 def _selfserve_ip_guard(request, conn_):
-    """Rate-limit free key minting: 5/day per IP.Best-effort; IP from CF/XFF headers."""
+    """Rate-limit free key minting: 5/day per IP using loopback-safe CF-Connecting-IP."""
     ip = _client_ip_loopback_safe(request)
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     conn_.execute("""CREATE TABLE IF NOT EXISTS key_ips(day TEXT, ip TEXT, n INT DEFAULT 0,

@@ -137,7 +137,7 @@ class PciEngineTests(unittest.IsolatedAsyncioTestCase):
         # Siblings untouched
         self.assertEqual(paid_catalog.price_euros("mig", "starter"), 29)
         self.assertEqual(paid_catalog.price_euros("registrylens", "starter"), 39)
-        self.assertEqual(paid_catalog.price_euros("breachwatch", "starter"), 9)
+        self.assertEqual(paid_catalog.price_euros("onchainwatch", "starter"), 9)
 
 
 if __name__ == "__main__":

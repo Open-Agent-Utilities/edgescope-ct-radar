@@ -1,0 +1,127 @@
+name: "EdgeScope PCI DSS 4.0.1 Checkout Audit"
+description: "Audit payment/checkout pages for PCI DSS 4.0.1 Requirements 6.4.3 (script SRI/inventory) & 11.6.1 (security header drift) with Ed25519 QSA receipts."
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  url:
+    description: "Public HTTPS payment or checkout page URL to audit."
+    required: true
+  api_key:
+    description: "Optional EdgeScope Bearer API key for production Ed25519 receipts (omit to use public preview)."
+    required: false
+    default: ""
+  fail_on:
+    description: "Fail CI when verdict meets threshold: CRITICAL_GAPS (default), ACTION_REQUIRED, or NEVER."
+    required: false
+    default: "CRITICAL_GAPS"
+  verify_receipt:
+    description: "Verify the returned Ed25519 signed receipt against EdgeScope's pinned issuer key (true/false)."
+    required: false
+    default: "true"
+
+outputs:
+  verdict:
+    description: "EdgeScope PCI verdict (PASS_BASELINE, ACTION_REQUIRED, or CRITICAL_GAPS)."
+    value: ${{ steps.audit.outputs.verdict }}
+  score:
+    description: "Deterministic 0-100 PCI readiness score."
+    value: ${{ steps.audit.outputs.score }}
+  receipt_id:
+    description: "Ed25519 signed receipt ID."
+    value: ${{ steps.audit.outputs.receipt_id }}
+  issuer_key_pinned:
+    description: "Whether the Ed25519 receipt verified against the pinned issuer key."
+    value: ${{ steps.audit.outputs.issuer_key_pinned }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run EdgeScope PCI DSS 4.0.1 Audit
+      id: audit
+      shell: bash
+      env:
+        ES_URL: ${{ inputs.url }}
+        ES_API_KEY: ${{ inputs.api_key }}
+        ES_FAIL_ON: ${{ inputs.fail_on }}
+        ES_VERIFY: ${{ inputs.verify_receipt }}
+      run: |
+        python3 - <<'PY'
+        import json, os, sys, urllib.request, urllib.error
+
+        target = os.environ["ES_URL"].strip()
+        api_key = os.environ.get("ES_API_KEY", "").strip()
+        fail_on = os.environ.get("ES_FAIL_ON", "CRITICAL_GAPS").strip().upper()
+        verify_rcpt = os.environ.get("ES_VERIFY", "true").strip().lower() == "true"
+
+        endpoint = "https://edge-compliance-node.org/v1/pci/audit" if api_key else "https://edge-compliance-node.org/api/public/pci-audit"
+        headers = {
+            "Content-Type": "application/json",
+            "User-Agent": "EdgeScope-GitHub-Action/2.0 (+https://edge-compliance-node.org)",
+        }
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+
+        req = urllib.request.Request(endpoint, data=json.dumps({"url": target}).encode("utf-8"), headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            print(f"::error::EdgeScope audit failed (HTTP {exc.code}): {exc.read().decode('utf-8', 'ignore')[:300]}")
+            sys.exit(1)
+
+        data = body.get("data", body)
+        verdict = str(data.get("verdict", "UNKNOWN"))
+        score = str(data.get("pci_readiness_score", data.get("score", "0")))
+        rcpt = data.get("signed_receipt") or data.get("receipt") or {}
+        rcpt_id = str((rcpt.get("payload") or {}).get("receipt_id", ""))
+        pinned = "false"
+
+        if verify_rcpt and rcpt:
+            vreq = urllib.request.Request(
+                "https://edge-compliance-node.org/v1/receipts/verify",
+                data=json.dumps({"receipt": rcpt}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "User-Agent": headers["User-Agent"]},
+                method="POST",
+            )
+            with urllib.request.urlopen(vreq, timeout=15) as vresp:
+                vbody = json.loads(vresp.read().decode("utf-8"))
+            vdata = vbody.get("data", vbody)
+            if not (vdata.get("valid") and vdata.get("issuer_key_pinned")):
+                print(f"::error::Ed25519 receipt verification failed: {vdata}")
+                sys.exit(1)
+            pinned = "true"
+
+        gh_out = os.environ.get("GITHUB_OUTPUT")
+        if gh_out:
+            with open(gh_out, "a", encoding="utf-8") as f:
+                f.write(f"verdict={verdict}\n")
+                f.write(f"score={score}\n")
+                f.write(f"receipt_id={rcpt_id}\n")
+                f.write(f"issuer_key_pinned={pinned}\n")
+
+        summary_lines = [
+            "## EdgeScope PCI DSS 4.0.1 Audit",
+            f"- **URL:** `{target}`",
+            f"- **Verdict:** `{verdict}` (Score: **{score}/100**)",
+            f"- **Receipt ID:** `{rcpt_id}` (Ed25519 Issuer Key Pinned: `{pinned}`)",
+        ]
+        for fitem in (data.get("findings") or [])[:10]:
+            msg = fitem.get("detail") or fitem.get("message") or fitem.get("code") or str(fitem)
+            summary_lines.append(f"- [{fitem.get('severity', 'INFO')}] {msg}")
+        summary = "\n".join(summary_lines)
+        print(summary)
+
+        gh_sum = os.environ.get("GITHUB_STEP_SUMMARY")
+        if gh_sum:
+            with open(gh_sum, "a", encoding="utf-8") as f:
+                f.write(summary + "\n")
+
+        if fail_on == "CRITICAL_GAPS" and verdict == "CRITICAL_GAPS":
+            print(f"::error::EdgeScope PCI DSS 4.0.1 audit returned {verdict} ({score}/100)")
+            sys.exit(1)
+        if fail_on == "ACTION_REQUIRED" and verdict in ("CRITICAL_GAPS", "ACTION_REQUIRED"):
+            print(f"::error::EdgeScope PCI DSS 4.0.1 audit returned {verdict} ({score}/100)")
+            sys.exit(1)
+        PY
