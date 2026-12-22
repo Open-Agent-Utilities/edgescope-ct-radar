@@ -30,14 +30,14 @@
 
 <h2>Setup by client</h2>
 <div class="table-wrap"><table>
-<thead><tr><th scope="col">Client</th><th scope="col">Command or config file</th><th scope="col">Format</th><th scope="col">Bearer header</th></tr></thead>
+<thead><tr><th scope="col">Client</th><th scope="col">Command or config file</th><th scope="col">Format</th><th scope="col">Auth (optional)</th></tr></thead>
 <tbody>
-<tr><td><a href="/guides/claude-code-mcp-server-setup">Claude Code</a></td><td><code>claude mcp add</code>, or <code>.mcp.json</code> in the project root</td><td>CLI or JSON</td><td><code>--header</code> flag, or <code>headers</code> in JSON</td></tr>
-<tr><td><a href="/guides/claude-desktop-mcp-server-setup">Claude Desktop</a></td><td><code>claude_desktop_config.json</code></td><td>JSON, through <code>mcp-remote</code></td><td><code>--header</code> argument with an <code>env</code> variable</td></tr>
+<tr><td><a href="/guides/claude-code-mcp-server-setup">Claude Code</a></td><td><code>claude mcp add</code>, or <code>.mcp.json</code> in the project root</td><td>CLI or JSON</td><td>Keyless (15/day), or optional <code>--header</code> / JSON <code>headers</code></td></tr>
+<tr><td><a href="/guides/claude-desktop-mcp-server-setup">Claude Desktop</a></td><td><code>claude_desktop_config.json</code></td><td>JSON, through <code>mcp-remote</code></td><td>Keyless (15/day), or optional <code>--header</code> + <code>env</code></td></tr>
 </tbody></table></div>
 
 <h2>After you connect</h2>
-<p>Ask your agent for the subdomains of a domain you run, or try the same lookup in the browser with the <a href="/subdomain-finder">subdomain finder</a>. The REST endpoints behind the MCP tools are in the <a href="/docs">API docs</a>. The header monitor tool can watch a response header such as <a href="/blog/x-content-type-options">X-Content-Type-Options</a>.</p>
+<p>Ask your agent for the subdomains of a domain you run, or try the same lookup in the browser with the <a href="/subdomain-finder">subdomain finder</a>. The REST endpoints behind the MCP tools are in the <a href="/docs">API docs</a>. Call <code>esc_pci_audit</code> over keyless MCP to audit checkout scripts and PCI 11.6.1 headers such as <a href="/blog/x-content-type-options">X-Content-Type-Options</a>, or use the REST header monitor endpoint in the docs.</p>
 </main>
 <footer><div class="frame footer"><a href="/">Open Agents · EdgeScope</a><nav aria-label="Footer"><a href="/docs">Docs</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav></div></footer>
 </body></html>

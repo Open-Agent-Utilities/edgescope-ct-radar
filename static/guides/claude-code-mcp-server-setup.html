@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Claude Code MCP Server Setup (Bearer Key) | EdgeScope</title>
-<meta name="description" content="Add a remote MCP server to Claude Code with a bearer API key: the claude mcp add command, project scope and .mcp.json, and fixes when it will not connect.">
+<title>Claude Code MCP Server Setup (Keyless + Optional Key) | EdgeScope</title>
+<meta name="description" content="Add a remote MCP server to Claude Code keyless in 10 seconds (15 free calls/day) or with an optional Bearer key: claude mcp add, .mcp.json project scope, and connection fixes.">
 <link rel="canonical" href="https://edge-compliance-node.org/guides/claude-code-mcp-server-setup">
-<meta property="og:title" content="Claude Code MCP Server Setup (Bearer Key)">
-<meta property="og:description" content="Add a remote MCP server to Claude Code with a bearer API key: the claude mcp add command, project scope and .mcp.json, and fixes when it will not connect.">
+<meta property="og:title" content="Claude Code MCP Server Setup (Keyless + Optional Key)">
+<meta property="og:description" content="Add a remote MCP server to Claude Code keyless in 10 seconds (15 free calls/day) or with an optional Bearer key: claude mcp add, .mcp.json project scope, and connection fixes.">
 <meta property="og:url" content="https://edge-compliance-node.org/guides/claude-code-mcp-server-setup">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="EdgeScope">
@@ -13,7 +13,7 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Claude Code MCP Server Setup (Bearer Key)">
+<meta name="twitter:title" content="Claude Code MCP Server Setup (Keyless + Optional Key)">
 <meta name="twitter:image" content="https://edge-compliance-node.org/og.png">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <link rel="stylesheet" href="/assets/public-tool.css?v=20261220e">
@@ -22,13 +22,13 @@
 <header><div class="frame header"><a class="brand" href="/">EdgeScope</a><nav aria-label="Primary"><a href="/#audit">PCI 4.0.1 Audit</a><a href="/#pricing">Pricing</a><a href="/subdomain-finder">Subdomain finder</a><a href="/guides/index">Guides</a><a href="/docs">API docs</a></nav></div></header>
 <main id="main" class="frame guide">
 <div class="intro">
-<h1>Claude Code MCP Server Setup (Bearer Key)</h1>
+<h1>Claude Code MCP Server Setup (Keyless + Optional Key)</h1>
 <p>Run this single command to connect EdgeScope's PCI DSS 4.0.1 &amp; TLS MCP server immediately with 15 free keyless calls/IP/day (add <code>--header "Authorization: Bearer YOUR_KEY"</code> with a <a href="/docs#get-access">free or paid key</a> for monitored checkout URLs and production receipts).</p>
 </div>
 <pre><code>claude mcp add --transport http edgescope https://edge-compliance-node.org/mcp</code></pre>
 
 <h2>Add the server with claude mcp add</h2>
-<p>HTTP is the recommended transport for remote MCP servers, and EdgeScope's endpoint is Streamable HTTP. The command takes a name (<code>edgescope</code>), the URL and one <code>--header</code> for the bearer key.</p>
+<p>HTTP is the recommended transport for remote MCP servers, and EdgeScope's endpoint is Streamable HTTP. The keyless command takes just a name (<code>edgescope</code>) and URL for 15 free read-only calls/IP/UTC day; append <code>--header "Authorization: Bearer YOUR_KEY"</code> whenever you want monitored checkout URLs and production Ed25519 receipts.</p>
 <p>The command writes to local scope. Add <code>--scope project</code> to share the server with your team (replace the key in <code>.mcp.json</code> with <code>${EDGESCOPE_KEY}</code> before you commit), or <code>--scope user</code> to keep it for yourself.</p>
 
 <aside class="product" aria-label="EdgeScope">

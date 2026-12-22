@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Claude Desktop MCP Server Setup (Bearer Key) | EdgeScope</title>
-<meta name="description" content="Connect Claude Desktop to a remote MCP server with a bearer API key: the claude_desktop_config.json path on each OS, a copy-ready snippet and log locations.">
+<title>Claude Desktop MCP Server Setup (Keyless + Optional Key) | EdgeScope</title>
+<meta name="description" content="Connect Claude Desktop to a remote MCP server keyless (15 free calls/day) or with an optional Bearer key: claude_desktop_config.json paths, copy-ready snippets, and log locations.">
 <link rel="canonical" href="https://edge-compliance-node.org/guides/claude-desktop-mcp-server-setup">
-<meta property="og:title" content="Claude Desktop MCP Server Setup (Bearer Key)">
-<meta property="og:description" content="Connect Claude Desktop to a remote MCP server with a bearer API key: the claude_desktop_config.json path on each OS, a copy-ready snippet and log locations.">
+<meta property="og:title" content="Claude Desktop MCP Server Setup (Keyless + Optional Key)">
+<meta property="og:description" content="Connect Claude Desktop to a remote MCP server keyless (15 free calls/day) or with an optional Bearer key: claude_desktop_config.json paths, copy-ready snippets, and log locations.">
 <meta property="og:url" content="https://edge-compliance-node.org/guides/claude-desktop-mcp-server-setup">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="EdgeScope">
@@ -13,7 +13,7 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Claude Desktop MCP Server Setup (Bearer Key)">
+<meta name="twitter:title" content="Claude Desktop MCP Server Setup (Keyless + Optional Key)">
 <meta name="twitter:image" content="https://edge-compliance-node.org/og.png">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <link rel="stylesheet" href="/assets/public-tool.css?v=20261220e">
@@ -22,9 +22,23 @@
 <header><div class="frame header"><a class="brand" href="/">EdgeScope</a><nav aria-label="Primary"><a href="/#audit">PCI 4.0.1 Audit</a><a href="/#pricing">Pricing</a><a href="/subdomain-finder">Subdomain finder</a><a href="/guides/index">Guides</a><a href="/docs">API docs</a></nav></div></header>
 <main id="main" class="frame guide">
 <div class="intro">
-<h1>Claude Desktop MCP Server Setup (Bearer Key)</h1>
-<p>With Node.js installed, add this server to <code>claude_desktop_config.json</code> and restart Claude Desktop. For instant keyless trial (15 calls/IP/day), omit <code>--header</code> and <code>env</code>. To unlock monitored checkout URLs and production Ed25519 receipts, replace <code>YOUR_KEY</code> with your <a href="/docs#get-access">API key</a>.</p>
+<h1>Claude Desktop MCP Server Setup (Keyless + Optional Key)</h1>
+<p>With Node.js installed, add this keyless config to <code>claude_desktop_config.json</code> and restart Claude Desktop to start immediately with 15 free calls/IP/UTC day (no API key needed).</p>
 </div>
+<pre><code>{
+  "mcpServers": {
+    "edgescope": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://edge-compliance-node.org/mcp"
+      ]
+    }
+  }
+}</code></pre>
+<h2>Optional: add a Bearer API key for monitored checkouts</h2>
+<p>When you are ready for monitored PCI 4.0.1 checkout URLs, higher quotas, and production Ed25519 receipts, add your <a href="/docs#get-access">free or paid API key</a> via an environment variable:</p>
 <pre><code>{
   "mcpServers": {
     "edgescope": {

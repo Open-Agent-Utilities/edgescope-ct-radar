@@ -82,7 +82,7 @@
 
 <h2>Monitor the header for PCI DSS 4.0.1 Requirement 11.6.1</h2>
 <p>Under <a href="/blog/pci-dss-6-4-3-11-6-1-script-header-monitoring">PCI DSS 4.0.1 Requirement 11.6.1</a>, payment pages must detect unauthorized changes to security-impacting HTTP headers (including <code>X-Content-Type-Options</code>, <code>Content-Security-Policy</code>, and <code>Strict-Transport-Security</code>) at least once every seven days. Run our <a href="/#audit">live PCI 4.0.1 auditor</a> to fingerprint all headers and generate a drop-in Cloudflare Worker.</p>
-<p>A config change can be reverted by a deploy or a CDN edit without anyone noticing. <a href="/">EdgeScope</a> has an <a href="/docs#header-monitor">HTTPS header monitor</a> for exactly this header. Call <code>esc_header_monitor</code> over MCP, or send the same JSON with your key to <code>POST /v1/sites/https-header-monitor</code>:</p>
+<p>A config change can be reverted by a deploy or a CDN edit without anyone noticing. Call <code>esc_pci_audit</code> over keyless MCP at <code>/mcp</code> (15 free calls/IP/day) to fingerprint <code>X-Content-Type-Options</code> alongside all PCI 11.6.1 headers, or watch a single header over REST with a Bearer key using <code>POST /v1/sites/https-header-monitor</code>:</p>
 <pre><code>{
   "domain": "example.com",
   "header": "x-content-type-options",
